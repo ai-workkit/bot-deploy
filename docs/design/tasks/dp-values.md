@@ -221,7 +221,7 @@ temporal:
   - `temporal.server.tls.{internode,frontend}`: `enabled`와 `requireClientAuth`가 `const: true`, `secretName`과 `serverName` 필수. internode의 `secretName`은 `const: temporal-internode-tls`. `temporal.web.tls`: `enabled`와 `enableHostVerification`이 `const: true`, 나머지는 같음
   - `temporal.server.config.tls`: `refreshInterval`, `expirationChecks`, `systemWorker`만 받고 모두 필수. `systemWorker`는 `const`. 하위 차트가 `temporal.server.tls`로 만든 설정 위에 이 값을 덮어쓰므로 다른 키를 받으면 `requireClientAuth: false`가 위 `const`를 거치지 않음. 간격은 1초~59분, `warningWindow`는 `const: 336h`([인증서 교체](../temporal.md#인증서-교체))
   - `temporal.server.dynamicConfig`: `system.enableRingpopTLS`가 `const: [{value: true}]`
-  - `emptyPlaintext`를 쓰는 `langfuse` 아래 19곳: `langfuse.salt.value`, `langfuse.encryptionKey.value`, `langfuse.nextauth.secret.value`, `langfuse.licenseKey.value`, `langfuse.smtp.connectionUrl`, `postgresql.auth.password`, `postgresql.directUrl`, `postgresql.shadowDatabaseUrl`, `redis.auth.password`, `clickhouse.auth.password`, `s3.auth.rootPassword`, `s3.accessKeyId.value`, `s3.secretAccessKey.value`, `s3Upload`를 쓰는 `s3.eventUpload`·`s3.mediaUpload`·`s3.batchExport`의 `accessKeyId.value`와 `secretAccessKey.value`
+  - `emptyPlaintext`를 쓰는 `langfuse` 아래 25곳: `langfuse.salt.value`, `langfuse.encryptionKey.value`, `langfuse.nextauth.secret.value`, `langfuse.licenseKey.value`, `langfuse.smtp.connectionUrl`, `postgresql.auth.password`, `postgresql.directUrl`, `postgresql.shadowDatabaseUrl`, `redis.auth.password`, `clickhouse.auth.password`, `s3.auth.rootPassword`, `s3.accessKeyId.value`, `s3.secretAccessKey.value`, `s3Upload`를 쓰는 `s3.eventUpload`·`s3.mediaUpload`·`s3.batchExport`의 `accessKeyId.value`와 `secretAccessKey.value`, `langfuse.aiFeatures.apiKey.value`, `langfuse.gateway.serviceKey.value`, `langfuse.gateway.jwt.privateKey.value`, `langfuse.gateway.redis.auth.value`, `redis.sentinel.password`, `s3.gcs.credentials.value`. 뒤의 여섯 곳은 해당 기능이 꺼진 값에서도 거부
 
 ### 자리표시자 검사(`templates/_helpers.tpl`)
 
@@ -317,7 +317,7 @@ pending:
 | `overlay_keys_take_effect` | company에서 키 하나를 local 값으로 바꾸면 렌더링이 달라짐. `pending` 항목은 바꿔도 같아야 함 |
 | `renders_no_secret_values` | 두 렌더링에서 값이 든 Secret이 `bot-platform-s3-sftp-secret` 하나뿐 |
 | `rendered_env_has_no_inline_secret` | 이름에 비밀값 낱말이 든 환경 변수에 평문 `value`가 없음. 주소에 `사용자:비밀번호@`가 없음. 평문을 넣은 사본은 보고됨 |
-| `schema_rejects_plaintext_secret` | 위 19곳에 값을 주면 19곳 모두 거부 |
+| `schema_rejects_plaintext_secret` | 위 25곳에 값을 주면 25곳 모두 거부 |
 | `schema_rejects_proxy_credentials` | `egress.proxyURL`, `oidc.issuerURL`, `postgres.backup.endpointURL`의 `사용자:비밀번호@` 거부 |
 | `schema_rejects_malformed_size` | 클러스터 네 곳의 저장 용량과 메모리에 `10`, `10G`, `0Gi`를 주면 모두 거부 |
 | `schema_rejects_malformed_retention` | `postgres.backup.retentionPolicy`의 `35`, `5w`, `0d` 거부 |
