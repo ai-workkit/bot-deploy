@@ -1,7 +1,7 @@
 # 소유: #11. 바깥에 포트를 여는 하나뿐인 서비스. 설명은 docs/design/ingress.md
 services:
   proxy:
-    labels: {bot-platform.config: "54c2a7634499"}
+    labels: {bot-platform.config: "076066e998fe"}
     image: docker.io/envoyproxy/envoy:v1.40.2@sha256:8de97e654644827d62afdbf7e1d3dc9fee01a8690d410dd1c63a30dc6b6cecbb
     user: "101:101"
     entrypoint: [sh, /etc/edge-proxy/edge-proxy.sh]
