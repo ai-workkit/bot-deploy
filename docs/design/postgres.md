@@ -256,7 +256,7 @@ docker compose exec -u postgres restore-check /opt/restore-check/restore-check r
 
 1. GHCR 패키지를 공개로 바꿈. 조직 관리자가 화면에서 한 번
 2. `charts/bot-platform/values.yaml`의 `postgres.restoreCheck.image.tag`에 `git-<커밋>@sha256:<다이제스트>`
-3. `compose/restore-check.yaml`의 `restore-check-files` 이미지를 같은 값으로 바꾸고 `compose/compose.yaml`의 `include`에 이 파일을 넣음
+3. `compose/restore-check.yaml`의 `restore-check-files` 이미지를 같은 값으로 바꾸고 `compose/compose.yaml`의 `include`에 이 파일을 넣음. 바인드 마운트를 쓰므로 `tests/compose.sh`의 `host_mounts`에도 `restore-check`를 더함([허용 범위](tasks/dp-compose.md#호스트-마운트의-허용-범위))
 4. `versions.yaml`의 `images`에 `restore-check`
 5. `values-diff-allow.yaml`의 `rendered`에 리허설용 매니페스트와 저장소 주소. `tests/render-same.sh`가 알려 줌
 6. `tests/cnpg-*.sh`처럼 `kubectl apply -n`으로 렌더링 전체를 넣는 테스트에서 리허설 네임스페이스의 리소스를 뺌

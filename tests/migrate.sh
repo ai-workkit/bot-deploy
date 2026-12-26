@@ -250,7 +250,7 @@ fails_to_deploy() {
 compose_first_install() {
   build_images "$tmp/build" "$tag" && make_site "$site" || return 1
   make_secrets "$tmp" || return 1
-  echo "BOT_SECRETS_DIR=$tmp/secrets" >"$site/test.env"
+  printf '%s\n' "BOT_SECRETS_DIR=$tmp/secrets" "EXAMPLE_USER=$(id -u):$(id -g)" >"$site/test.env"
   yq -i '.include = ["postgres.yaml", "migrate.yaml"]' "$site/compose/compose.yaml" &&
     yq -i '.services |= pick(["pgbackrest-files", "backup-relay", "runtime-pg", "runtime-pg-roles"])' "$site/compose/postgres.yaml" || return 1
   use_version v1

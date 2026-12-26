@@ -236,7 +236,7 @@ compose/proxy/cert.sh issue out/secrets webhook.localhost
 compose/deploy.sh env/local.env
 ```
 
-사내 서버는 `env/company.env`의 빈 값을 `env/company.private.env`(git 밖)에 채우고 먼저 규칙을 검사한다. 빈 값이 남거나 원격 백업 저장소가 `none`이면 실패한다.
+사내 서버는 `env/company.env`의 빈 값을 `env/company.private.env`(git 밖)에 채우고 먼저 규칙을 검사한다. 빈 값이 남거나 원격 백업 저장소가 `none`이면 실패한다. 데이터·WAL·백업 경로(`*_DATA`, `*_WAL`)는 서비스마다 정한 `/srv/bot-platform/` 아래 경로여야 하고 비밀값 폴더는 `/etc/bot-platform/secrets`다. 그 밖의 호스트 마운트와 권한을 넓히는 설정은 거부한다([허용 범위](docs/design/tasks/dp-compose.md#호스트-마운트의-허용-범위)).
 
 ```sh
 tests/compose.sh check env/company.env env/company.private.env

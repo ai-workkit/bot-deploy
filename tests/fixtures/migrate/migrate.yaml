@@ -21,11 +21,11 @@ services:
 
   example:
     image: *example
-    user: "0:0"
+    # 비밀값 파일(0600)의 소유자로 실행. DAC_READ_SEARCH는 pg-audit과 마이그레이션 작업만 받음
+    user: "${EXAMPLE_USER:-0:0}"
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
-    cap_add: [DAC_READ_SEARCH]
     security_opt: ["no-new-privileges:true"]
     logging: {driver: json-file, options: {max-size: 10m, max-file: "5"}}
     environment:
