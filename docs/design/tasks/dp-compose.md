@@ -259,7 +259,7 @@ PG_INIT=allow compose/deploy.sh env/company.env env/company.private.env     # �
 | `PROMETHEUS_DATA`, `ALERTMANAGER_DATA` | 빈 값 | `<서비스 이름>-data` | #26 |
 | `OTEL_COLLECTOR_DATA`, `CLICKHOUSE_DATA`, `CLICKHOUSE_KEEPER_DATA`, `VALKEY_DATA`, `SEAWEEDFS_DATA` | 빈 값 | `<서비스 이름>-data` | #13 |
 
-- `*_DATA`와 `*_WAL`은 볼륨 이름이나 절대 경로. 로컬은 이름 있는 볼륨, 사내는 데이터 디스크와 WAL 디스크의 경로(예: `/srv/bot-platform/wal/runtime-pg`). 짧은 문법 `${키:?}:<컨테이너 경로>`로 적으면 두 형식을 모두 받음(시제품 확인)
+- `*_DATA`와 `*_WAL`은 볼륨 이름이나 절대 경로. 로컬은 이름 있는 볼륨, 사내는 데이터 디스크와 WAL 디스크의 경로(예: `/srv/bot-platform/wal/runtime-pg`)이며 [정한 경로](#호스트-마운트의-허용-범위)만 받음. 짧은 문법 `${키:?}:<컨테이너 경로>`로 적으면 두 형식을 모두 받음(시제품 확인)
 - `EGRESS_PROXY_URL=none`은 직접 연결, `EGRESS_NO_PROXY=none`은 추가 예외 없음. 빈 값을 채우지 않은 값과 구분하려고 둠
 - `POSTGRES_BACKUP_ENDPOINT_URL=none`은 원격 저장소 없음. 처음에 정한 `http://seaweedfs:8333`은 같은 기기라 지키는 것이 없고 SeaweedFS가 없으면 `up --wait`가 실패해 바꿈. `check`는 `none`을 거부
 - `POSTGRES_BACKUP_DATA`는 데이터와 다른 디스크의 경로. 네 클러스터가 함께 씀
@@ -435,16 +435,28 @@ services:
 
 ### 호스트 마운트의 허용 범위
 
-| 종류 | 원본 | 붙일 수 있는 서비스 |
+서비스마다 정한 원본 경로와 정확히 같을 때만 허용. 상위 폴더, 하위 폴더, 다른 서비스의 폴더는 거부. 아래 `<클러스터>`는 `runtime`, `ontology`, `temporal`, `langfuse`, `$R`은 `/srv/bot-platform`
+
+| 서비스 | 쓰기 가능 | 읽기 전용만 |
 |---|---|---|
-| 바인드 볼륨 | `/srv/bot-platform/` 아래. 이 폴더 자체는 거부 | 모두 |
-| 바인드 볼륨 | `/etc/bot-platform/secrets`, 저장소의 `out/secrets` | `secrets-owner` |
-| 바인드 볼륨 | `/var/lib/docker/containers`, 읽기 전용 | `pg-audit` |
+| `<클러스터>-pg` | `$R/data/<클러스터>-pg`, `$R/wal/<클러스터>-pg`, `$R/backup/postgres` | 없음 |
+| `<클러스터>-pg-backup` | `$R/backup/postgres` | `$R/data/<클러스터>-pg`, `$R/wal/<클러스터>-pg` |
+| `node-exporter` | 없음 | 네 클러스터의 `$R/data/<클러스터>-pg`, `$R/wal/<클러스터>-pg`와 `$R/backup/postgres` |
+| `alertmanager`, `clickhouse`, `clickhouse-keeper`, `opensearch`, `otel-collector`, `prometheus`, `seaweedfs`, `valkey` | `$R/data/<서비스 이름>` | 없음 |
+| `otel-probe` | `$R/data/otel-collector` | 없음 |
+| `monitor-owner` | `$R/data/prometheus`, `$R/data/alertmanager` | 없음 |
+| `pg-audit` | `$R/data/pg-audit` | `/var/lib/docker/containers` |
+| `secrets-owner` | `/etc/bot-platform/secrets`, 저장소의 `out/secrets` | 없음 |
+
+| 그 밖의 종류 | 원본 | 붙일 수 있는 서비스 |
+|---|---|---|
 | `secrets`의 `file` | `/etc/bot-platform/secrets`, 저장소의 `out/secrets` 아래 | 모두 |
 | `configs`의 `file` | 저장소 아래. 링크는 따라가서 판정 | 모두 |
 
-- 사내 서버의 `*_DATA`, `*_WAL`, 백업 경로는 `/srv/bot-platform/` 아래. 데이터 디스크는 그 아래에 마운트
+- `<클러스터>`의 데이터·WAL 경로 뒤에는 `-<버전 두 자리>`를 붙일 수 있음. [메이저 업그레이드](../../runbooks/compose-upgrade.md#postgres-메이저)가 새 폴더로 옮김
+- 바인드 마운트를 쓰는 서비스를 더하면 `tests/compose.sh`의 `host_mounts`와 이 표에 함께 더함. 없으면 거부
 - `BOT_SECRETS_DIR`은 `/etc/bot-platform/secrets`나 `../out/secrets`
+- 한계: 렌더링한 경로 문자열만 봄. 서버의 `$R` 아래에 있는 심볼릭 링크가 다른 곳을 가리키는 것은 CI에서 볼 수 없어 검사하지 않음
 
 ## 오류 종류와 실패 때 동작
 
@@ -462,10 +474,10 @@ services:
 | 재시작 정책이 다르거나 아무도 기다리지 않는 일회성 서비스 | 규칙 검사 | `재시작 정책이 unless-stopped가 아님` | 같음 |
 | 환경 변수의 비밀값 | 규칙 검사 | `환경 변수에 비밀값: <키>`. 값은 출력하지 않음 | 같음 |
 | `cap_drop`·`no-new-privileges` 누락, `privileged`·`pid`·`ipc` 공유, `docker.sock`이나 그 상위 폴더 마운트, `use_api_socket` | 규칙 검사 | `cap_drop ALL 없음`, `no-new-privileges 없음`, `privileged·pid·ipc 공유 금지`, `docker.sock 마운트 금지` | 같음 |
-| `cap_add`가 `CHOWN`·`DAC_OVERRIDE`·`FOWNER`·`SETGID`·`SETUID` 밖. `DAC_READ_SEARCH`는 `read_only`이면서 그 권한 하나일 때만 | 규칙 검사 | `허용 목록 밖 cap_add: <값>` | 같음 |
+| `cap_add`가 `CHOWN`·`DAC_OVERRIDE`·`FOWNER`·`SETGID`·`SETUID` 밖. `DAC_READ_SEARCH`는 `pg-audit`과 마이그레이션 작업(`migrate-install`을 뺀 일회성 `migrate-<서비스>`)이 `read_only`이면서 그 권한 하나일 때만 | 규칙 검사 | `허용 목록 밖 cap_add: <값>` | 같음 |
 | `security_opt`에 `no-new-privileges:true` 밖의 값(`seccomp:unconfined`, `apparmor:unconfined` 등) | 규칙 검사 | `허용 목록 밖 security_opt: <값>` | 같음 |
 | `devices`, `device_cgroup_rules`, `gpus`, 장치 예약, `userns_mode`, `uts`, `cgroup`, `cgroup_parent`, `group_add`, `volumes_from`, `runtime`, `sysctls`, `post_start`, `pre_stop` | 규칙 검사 | `호스트 권한 설정 금지: <키>` | 같음 |
-| 허용 범위 밖 호스트 마운트([범위](#호스트-마운트의-허용-범위)) | 규칙 검사 | `허용 범위 밖 호스트 마운트: <경로>`, `허용하지 않는 마운트 종류: <종류>`, `볼륨 <이름>: driver·driver_opts·external 금지`, `config <이름>: 저장소 밖 파일: <경로>`, `secret <이름>: 비밀값 폴더 밖 파일: <경로>` | 같음 |
+| 허용 범위 밖 호스트 마운트([범위](#호스트-마운트의-허용-범위)) | 규칙 검사 | `허용 범위 밖 호스트 마운트: <경로>`, `읽기 전용이 아닌 호스트 마운트: <경로>`, `허용하지 않는 마운트 종류: <종류>`, `볼륨 <이름>: driver·driver_opts·external 금지`, `config <이름>: 저장소 밖 파일: <경로>`, `secret <이름>: 비밀값 폴더 밖 파일: <경로>` | 같음 |
 | 네트워크 규칙 위반 | 규칙 검사 | `네트워크를 지정하지 않음`, `<edge, backup, replication> 네트워크는 <서비스>만`, `네트워크 <이름>: internal 아님` | 같음 |
 | 로그 회전 누락, 헬스 조건 없는 의존, 같은 데이터·WAL 볼륨(다른 Postgres와 같은 경로 포함) | 규칙 검사 | `로그 회전 없음`, `depends_on <이름>: 헬스 조건 없음`, `데이터·WAL 볼륨이 나뉘지 않음` | 같음 |
 | 라벨을 고치지 않은 설정 변경 | 규칙 검사 | `bot-platform.config 라벨이 설정 내용과 다름. 기대값 <12자리>` | 같음 |
@@ -493,9 +505,9 @@ services:
 | host 네트워크 금지 | `network_mode` 검사 삭제 | `rejects_host_network` |
 | 바깥 경로 차단 | `internal` 검사, `edge`·`backup`·`replication`의 서비스 검사, 기본 네트워크 검사 삭제 | `rejects_external_network`, `rejects_edge`, `rejects_backup_network`, `rejects_replication_network`, `rejects_default_network` |
 | 컨테이너 권한 축소 | `cap_drop` 검사, `no-new-privileges` 검사, `privileged`·`pid`·`ipc` 검사, `docker.sock` 검사 삭제 | `rejects_missing_cap_drop`, `rejects_new_privileges`, `rejects_privileged`, `rejects_host_pid`, `rejects_host_ipc`, `rejects_docker_socket` |
-| `cap_add`·`security_opt` 허용 목록 | 두 검사와 `DAC_READ_SEARCH`의 조건 삭제 | `rejects_cap_outside_list`, `rejects_read_search_without_conditions`, `rejects_security_opt_outside_list` |
+| `cap_add`·`security_opt` 허용 목록 | 두 검사와 `DAC_READ_SEARCH`의 조건 삭제 | `rejects_cap_outside_list`, `rejects_read_search_without_conditions`, `rejects_read_search_on_other_service`, `rejects_read_search_on_other_migrate_service`, `rejects_security_opt_outside_list` |
 | 호스트 권한 설정 거부 | 키 하나나 장치 예약 검사 삭제 | `rejects_devices`, `rejects_device_cgroup_rules`, `rejects_gpus`, `rejects_host_userns`, `rejects_host_uts`, `rejects_host_cgroup`, `rejects_group_add`, `rejects_volumes_from`, `rejects_runtime`, `rejects_sysctls`, `rejects_lifecycle_hooks` |
-| 호스트 마운트의 허용 범위 | 마운트, 마운트 종류, 볼륨, config, secret 검사나 서비스·읽기 전용 조건 삭제 | `rejects_host_folder_mount`, `rejects_docker_log_mount_with_write`, `rejects_secrets_owner_other_folder`, `rejects_other_mount_type`, `rejects_volume_bound_to_host`, `rejects_config_outside_repo`, `rejects_secret_outside_secrets_folder` |
+| 호스트 마운트의 허용 범위 | 마운트, 마운트 종류, 볼륨, config, secret 검사나 서비스·원본 경로·읽기 전용·버전 접미사 조건 삭제 | `rejects_host_folder_mount`, `rejects_mount_outside_service_paths`, `rejects_read_only_mount_with_write`, `rejects_other_folder_suffix`, `rejects_docker_log_mount_with_write`, `rejects_secrets_owner_other_folder`, `rejects_other_mount_type`, `rejects_volume_bound_to_host`, `rejects_config_outside_repo`, `rejects_secret_outside_secrets_folder` |
 | 고정한 이미지만 허용 | 이미지 목록 대조, `build` 검사 삭제 | `rejects_unknown_image`, `rejects_build` |
 | 재시작 정책 | 정책 검사 삭제 | `rejects_restart`, `rejects_unwaited_one_shot` |
 | 로그 회전 | 드라이버 조건, 옵션 조건 삭제 | `rejects_other_log_driver`, `rejects_unrotated_logs` |

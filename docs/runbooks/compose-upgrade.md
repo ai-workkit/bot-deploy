@@ -111,7 +111,7 @@ A가 주 서버, B가 대기 서버. `dc`와 `pgs`는 [수동 승격 런북](pos
 
 - 데이터와 WAL 디스크에 지금 DB만큼의 빈 공간. 메모리도 그 클러스터의 `<이름>_PG_MEMORY`만큼 더 씀
 - 확장의 호환. [확장 모듈 호환 목록](postgres-upgrade.md#확장-모듈-호환-목록)
-- 새 데이터 경로를 적은 전환 env 파일. 예: `env/runtime-major.private.env`. 경로는 절대 경로이고 폴더는 비어 있어야 함
+- 새 데이터 경로를 적은 전환 env 파일. 예: `env/runtime-major.private.env`. 경로는 절대 경로이고 폴더는 비어 있어야 함. 이름은 `<클러스터>-pg-<새 버전 두 자리>`. 다른 이름은 `tests/compose.sh check`가 거부([허용 범위](../design/tasks/dp-compose.md#호스트-마운트의-허용-범위))
 
   ```sh
   RUNTIME_PG_DATA=/srv/bot-platform/data/runtime-pg-19

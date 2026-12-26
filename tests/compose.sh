@@ -117,15 +117,35 @@ def secrets_path(path):
     return within(os.path.normpath(path), server_secrets) or within(os.path.realpath(path), local_secrets)
 
 
-def allowed_bind(name, volume):
-    source = os.path.normpath(volume["source"])
-    # 데이터·WAL·백업 디스크. 최상위 폴더를 통째로 붙이면 모든 DB가 보이므로 아래 경로만
-    if source != data_root and within(source, data_root):
-        return True
-    # 비밀값 폴더를 통째로 붙이는 것은 소유자를 맞추는 secrets-owner만
-    if name == "secrets-owner":
-        return source == server_secrets or os.path.realpath(source) == local_secrets
-    return name == "pg-audit" and source == "/var/lib/docker/containers" and volume.get("read_only", False)
+# 서비스마다 붙일 수 있는 호스트 원본 경로. 값이 True면 읽기 전용으로만. 새 바인드 마운트는 여기에 더함
+def host_mounts():
+    data = f"{data_root}/data"
+    backup = f"{data_root}/backup/postgres"
+    table = {"node-exporter": {backup: True}}
+    for cluster in ("runtime", "ontology", "temporal", "langfuse"):
+        disks = (f"{data}/{cluster}-pg", f"{data_root}/wal/{cluster}-pg")
+        table[f"{cluster}-pg"] = {**dict.fromkeys(disks, False), backup: False}
+        table[f"{cluster}-pg-backup"] = {**dict.fromkeys(disks, True), backup: False}
+        table["node-exporter"].update(dict.fromkeys(disks, True))
+    for name in ("alertmanager", "clickhouse", "clickhouse-keeper", "opensearch", "otel-collector", "pg-audit",
+                 "prometheus", "seaweedfs", "valkey"):
+        table[name] = {f"{data}/{name}": False}
+    table["otel-probe"] = {f"{data}/otel-collector": False}
+    table["monitor-owner"] = {f"{data}/prometheus": False, f"{data}/alertmanager": False}
+    table["pg-audit"]["/var/lib/docker/containers"] = True
+    table["secrets-owner"] = {server_secrets: False, local_secrets: False}
+    return table
+
+
+mounts = host_mounts()
+
+
+# 표에서 찾을 경로. Postgres 메이저 업그레이드는 새 폴더 <클러스터>-pg-<버전>으로 옮김(compose-upgrade.md)
+def mount_key(source):
+    source = os.path.normpath(source)
+    if os.path.realpath(source) == local_secrets:
+        return local_secrets
+    return re.sub(rf"^({data_root}/(?:data|wal)/[a-z]+-pg)-[0-9]{{2}}\Z", r"\1", source)
 
 
 # 설정 이름순으로 <이름>\0<내용>\0을 이은 SHA-256의 앞 12자리
@@ -214,8 +234,10 @@ for name, s in services.items():
     for cap in added:
         if cap in base_caps:
             continue
-        # 소유자가 다른 0600 파일을 읽는 root. 이 권한 하나만 받고 루트 파일 시스템이 읽기 전용일 때만
-        if cap == "DAC_READ_SEARCH" and added == [cap] and s.get("read_only"):
+        # 소유자가 다른 0600 파일을 읽는 root. pg-audit과 마이그레이션 작업(compose/migrate/의 up)만,
+        # 이 권한 하나만 받고 루트 파일 시스템이 읽기 전용일 때
+        migration = one_shot and name.startswith("migrate-") and name != "migrate-install"
+        if cap == "DAC_READ_SEARCH" and (name == "pg-audit" or migration) and added == [cap] and s.get("read_only"):
             continue
         bad(f"허용 목록 밖 cap_add: {cap}")
     for option in s.get("security_opt") or []:
@@ -237,8 +259,13 @@ for name, s in services.items():
     if s.get("use_api_socket") or any(reaches_socket(v["source"]) for v in binds):
         bad("docker.sock 마운트 금지")
     for v in binds:
-        if not reaches_socket(v["source"]) and not allowed_bind(name, v):
+        if reaches_socket(v["source"]):
+            continue
+        read_only = mounts.get(name, {}).get(mount_key(v["source"]))
+        if read_only is None:
             bad(f"허용 범위 밖 호스트 마운트: {v['source']}")
+        elif read_only and not v.get("read_only"):
+            bad(f"읽기 전용이 아닌 호스트 마운트: {v['source']}")
     for v in s.get("volumes") or []:
         if v["type"] not in ("bind", "volume", "tmpfs"):
             bad(f"허용하지 않는 마운트 종류: {v['type']}")
@@ -453,11 +480,52 @@ rejects_cap_outside_list() {
   done
 }
 accepts_base_caps() { accepts 'services: {temporal-ui: {cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]}}'; }
-# DAC_READ_SEARCH는 읽기 전용이면서 이 권한 하나만 받을 때
+# company_rejects <python 문장>: 사내 구성의 렌더링 결과 p를 고쳐 규칙을 돌림. 문장이 want에 담은 줄이 모두, 그것만 나와야 함
+company_rejects() {
+  render "${company_args[@]}" >"$tmp/company.json" || return 2
+  python3 - "$1" "$tmp/company.json" "$tmp/mutated.json" "$tmp/want" <<'PY' || return 2
+import json, os, sys
+code, source, target, expected = sys.argv[1:]
+with open(source, encoding="utf-8") as f:
+    p = json.load(f)
+want = []
+exec(code)
+assert want, "거부할 것이 없음"
+with open(target, "w", encoding="utf-8") as f:
+    json.dump(p, f)
+with open(expected, "w", encoding="utf-8") as f:
+    f.write("".join(line + "\n" for line in want))
+PY
+  rules "$tmp/mutated.json" 2>"$tmp/err"
+  local rc=$?
+  [ "$rc" -eq 1 ] || { echo "종료 코드 $rc, 기대값 1"; cat "$tmp/err"; return 1; }
+  diff <(LC_ALL=C sort "$tmp/want") <(LC_ALL=C sort "$tmp/err")
+}
+
+# DAC_READ_SEARCH는 정한 서비스가 읽기 전용이면서 이 권한 하나만 받을 때
 rejects_read_search_without_conditions() {
+  local want='pg-audit: 허용 목록 밖 cap_add: DAC_READ_SEARCH'
+  rejects 'services: {pg-audit: {read_only: false}}' "$want" &&
+    rejects 'services: {pg-audit: {cap_add: !override [DAC_READ_SEARCH, CHOWN]}}' "$want"
+}
+rejects_read_search_on_other_service() {
+  company_rejects '
+for name, s in p["services"].items():
+    if name != "pg-audit":
+        s["read_only"], s["cap_add"] = True, ["DAC_READ_SEARCH"]
+        want.append(f"{name}: 허용 목록 밖 cap_add: DAC_READ_SEARCH")'
+}
+# migration_job <이름> <재시작 정책>: 읽기 전용이고 DAC_READ_SEARCH만 받는 서비스를 temporal-ui가 기다림
+migration_job() {
+  printf 'services:\n  %s:%s\n    read_only: true\n    cap_add: [DAC_READ_SEARCH]\n' "$1" "${good/unless-stopped/$2}"
+  printf '  temporal-ui: {depends_on: {%s: {condition: service_completed_successfully}}}\n' "$1"
+}
+accepts_read_search_on_migration_job() { accepts "$(migration_job migrate-bot "'no'")"; }
+# 설치 작업과, 이름만 migrate-이고 계속 도는 서비스
+rejects_read_search_on_other_migrate_service() {
   local want='허용 목록 밖 cap_add: DAC_READ_SEARCH'
-  ui 'cap_add: [DAC_READ_SEARCH]' "$want" && ui 'read_only: true, cap_add: [DAC_READ_SEARCH, CHOWN]' "$want" &&
-    accepts 'services: {temporal-ui: {read_only: true, cap_add: [DAC_READ_SEARCH]}}'
+  rejects "$(migration_job migrate-install "'no'")" "migrate-install: $want" &&
+    rejects "$(migration_job migrate-bot unless-stopped)" "migrate-bot: $want"
 }
 rejects_security_opt_outside_list() {
   local opt
@@ -497,11 +565,52 @@ rejects_host_folder_mount() {
     mount "$source" || { echo "$source"; return 1; }
   done
 }
-accepts_data_folder_mount() { accepts "services: {temporal-ui: {volumes: ['/srv/bot-platform/data/ui:/data']}}"; }
+# 사내 구성의 원본과 그 상위·하위 폴더를, 지금 그 원본을 쓰지 않는 모든 서비스에 붙임
+rejects_mount_outside_service_paths() {
+  company_rejects '
+used = {n: {v["source"] for v in s.get("volumes", []) if v["type"] == "bind"} for n, s in p["services"].items()}
+listed = set().union(*used.values())
+candidates = listed | {os.path.dirname(x) for x in listed} | {x + "/x" for x in listed}
+for name, s in p["services"].items():
+    others = sorted(candidates - used[name])
+    s["volumes"] = [{"type": "bind", "source": x, "target": f"/m/{i}"} for i, x in enumerate(others)]
+    want += [f"{name}: 허용 범위 밖 호스트 마운트: {x}" for x in others]'
+}
+# node-exporter 9, <이름>-backup의 데이터·WAL 8, pg-audit의 컨테이너 로그 1
+rejects_read_only_mount_with_write() {
+  company_rejects '
+for name, s in p["services"].items():
+    for v in s.get("volumes", []):
+        if v["type"] == "bind" and v.pop("read_only", False):
+            want.append(f"{name}: 읽기 전용이 아닌 호스트 마운트: " + v["source"])
+assert len(want) == 18, len(want)'
+}
+# major_folder <키=값>...: 사내 예시 값 뒤에 더해 check를 돌림
+major_folder() {
+  { cat "$site"; printf '%s\n' "$@"; } >"$tmp/major.env"
+  tests/compose.sh check env/company.env "$tmp/major.env" >"$tmp/out.check" 2>"$tmp/err"
+}
+accepts_major_upgrade_folder() {
+  major_folder RUNTIME_PG_DATA=/srv/bot-platform/data/runtime-pg-19 \
+    RUNTIME_PG_WAL=/srv/bot-platform/wal/runtime-pg-19 || { cat "$tmp/err"; return 1; }
+}
+rejects_other_folder_suffix() {
+  local source
+  for source in runtime-pg-old runtime-pg-19/x runtime-pg-19-19; do
+    source=/srv/bot-platform/data/$source
+    ! major_folder "RUNTIME_PG_DATA=$source" || { echo "$source 통과"; return 1; }
+    diff <(printf "%s: 허용 범위 밖 호스트 마운트: $source\n" node-exporter runtime-pg-backup runtime-pg) \
+      <(LC_ALL=C sort "$tmp/err") || return 1
+  done
+  # 다른 클러스터의 새 폴더
+  source=/srv/bot-platform/data/runtime-pg-19
+  ! major_folder "ONTOLOGY_PG_DATA=$source" || { echo "$source 통과"; return 1; }
+  diff <(printf "%s: 허용 범위 밖 호스트 마운트: $source\n" ontology-pg ontology-pg-backup) "$tmp/err"
+}
 # 허용한 원본도 정해진 서비스와 읽기 전용 조건이 있음
 rejects_docker_log_mount_with_write() {
   rejects "services: {pg-audit: {volumes: ['/var/lib/docker/containers:/var/lib/docker/containers']}}" \
-    'pg-audit: 허용 범위 밖 호스트 마운트: /var/lib/docker/containers'
+    'pg-audit: 읽기 전용이 아닌 호스트 마운트: /var/lib/docker/containers'
 }
 rejects_secrets_owner_other_folder() {
   rejects "services: {secrets-owner: {volumes: ['/etc:/secrets']}}" 'secrets-owner: 허용 범위 밖 호스트 마운트: /etc'
@@ -736,7 +845,9 @@ check_command() {
     echo "같은 경로를 통과시킴"
     return 1
   fi
-  diff <(printf '%s: 데이터·WAL 볼륨이 나뉘지 않음\n' ontology-pg ontology-pg-backup runtime-pg runtime-pg-backup) "$tmp/err"
+  local mount='허용 범위 밖 호스트 마운트: /srv/bot-platform/data/runtime-pg/' split='데이터·WAL 볼륨이 나뉘지 않음'
+  diff <(printf '%s\n' "ontology-pg: $mount" "ontology-pg: $split" "ontology-pg-backup: $mount" \
+    "ontology-pg-backup: $split" "runtime-pg: $split" "runtime-pg-backup: $split") "$tmp/err"
 }
 
 ran=0 failed=0
@@ -751,9 +862,11 @@ for t in rules_pass_local rules_pass_company rules_pass_pair rejects_replication
   rejects_two_egress_networks accepts_one_egress_network rejects_shared_egress_proxy rejects_default_network \
   rejects_missing_cap_drop rejects_new_privileges rejects_privileged rejects_host_pid rejects_host_ipc \
   rejects_docker_socket rejects_cap_outside_list accepts_base_caps rejects_read_search_without_conditions \
+  rejects_read_search_on_other_service accepts_read_search_on_migration_job rejects_read_search_on_other_migrate_service \
   rejects_security_opt_outside_list rejects_devices rejects_device_cgroup_rules rejects_gpus rejects_host_userns \
   rejects_host_uts rejects_host_cgroup rejects_group_add rejects_volumes_from rejects_runtime rejects_sysctls \
-  rejects_lifecycle_hooks rejects_host_folder_mount accepts_data_folder_mount rejects_docker_log_mount_with_write \
+  rejects_lifecycle_hooks rejects_host_folder_mount rejects_mount_outside_service_paths \
+  rejects_read_only_mount_with_write accepts_major_upgrade_folder rejects_other_folder_suffix rejects_docker_log_mount_with_write \
   rejects_secrets_owner_other_folder rejects_config_outside_repo rejects_secret_outside_secrets_folder \
   rejects_volume_bound_to_host rejects_other_mount_type rejects_unknown_image rejects_build rejects_restart rejects_unwaited_one_shot \
   rejects_other_log_driver rejects_unrotated_logs rejects_plain_secret rejects_unverified_postgres_tls \
