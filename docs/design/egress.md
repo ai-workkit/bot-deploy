@@ -57,6 +57,7 @@ egress-<구성요소>(Envoy, 허용 목록) ──▶ 외부 호스트:443      
 ## 확인한 것
 
 - `tests/egress.sh`: 구성요소 다섯 × 호스트 전부에서 자기 목록만 열림. 샌드박스 없이 띄운 `worker` 라벨 파드와 라벨 없는 파드의 직접 접속 실패. 상위 프록시 경유. 외부 호스트 자리는 시험용 서버
+- `tests/egress.sh static`: 직접 연결로 렌더링한 `egress-proxy-external`의 모든 대상이 `except`에 사설 대역 세 개와 `169.254.0.0/16`을 둠. 렌더링 결과만 보며 접속은 확인하지 않음
 - `tests/egress-components.sh`: 정책을 적용한 채 `values-local.yaml`로 kind에 설치해 운영자, Postgres 3인스턴스 복제, ClickHouse, Langfuse, Collector, Temporal, OpenSearch가 모두 준비 상태가 되고, 관측 일일 작업이 Collector로 보낸 trace가 ClickHouse에 저장됨
 
 ## 봇 서비스를 더하는 PR이 할 일

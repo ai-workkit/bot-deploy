@@ -172,6 +172,34 @@ sys.exit(1 if errors else 0)
 PY
 }
 
+# direct_excludes_private <helm template 인자>...
+# 직접 연결에서는 프록시가 여는 주소에서 사설 대역과 링크 로컬이 빠져야 함. 사내 값에도 쓰게 상위 프록시를 비워 렌더링함
+direct_excludes_private() {
+  render "$@" --set-string egress.proxyURL= --show-only "${network#"$chart/"}/policies.yaml" >"$tmp/render.yaml" || return 1
+  yq -o=json -I0 'select(.metadata.name == "egress-proxy-external")' "$tmp/render.yaml" >"$tmp/external.json" || return 1
+  PYTHONUTF8=1 python3 - "$tmp/external.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as f:
+    rules = json.load(f)["spec"].get("egress") or []
+required = {"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16"}
+errors = [] if rules else ["egress 규칙이 없음"]
+for rule in rules:
+    # 대상이 없는 규칙은 모든 주소를 엶
+    if not rule.get("to"):
+        errors.append(f"대상이 없는 규칙: {rule}")
+    # 대상은 합쳐지므로 하나라도 제외가 빠지면 안 됨
+    for peer in rule.get("to") or []:
+        missing = required - set(peer.get("ipBlock", {}).get("except") or [])
+        if missing:
+            errors.append(f"{peer}: except에 없음: {sorted(missing)}")
+
+print("\n".join(errors))
+sys.exit(1 if errors else 0)
+PY
+}
+
 static_tests() {
   local t
   for t in allow_lists_match every_allowed_host_has_reason worker_and_guard_lists_are_disjoint \
@@ -182,6 +210,8 @@ static_tests() {
   run policies_local policies -f values-local.yaml
   run policies_company policies "${company[@]}"
   run policies_first_install policies "${company[@]}" --set tags.data=false
+  run direct_excludes_private_local direct_excludes_private -f values-local.yaml
+  run direct_excludes_private_company direct_excludes_private "${company[@]}"
 }
 
 # --- 접속 확인. at <위치> <명령>은 단계마다 다르게 정의
