@@ -255,6 +255,7 @@ ingress:
     tag: "v1.40.2@sha256:8de97e654644827d62afdbf7e1d3dc9fee01a8690d410dd1c63a30dc6b6cecbb"
   replicas: 1
   # X-Forwarded-For를 믿을 앞단. 인그레스 컨트롤러 파드와 그 앞 장비의 CIDR
+  # CIDR 목록은 IPv4 /8, IPv6 /16보다 넓은 대역을 받지 않음
   trustedProxies: [127.0.0.1/32]
   # 경로마다 웹훅을 보낼 수 있는 CIDR
   allow:

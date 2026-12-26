@@ -102,14 +102,20 @@ helm_and_compose_allow_same_github_ranges() {
 }
 
 # 목록이 비거나 전체를 여는 대역이 들어가면 발신 IP 검사가 없는 것과 같음
+# 0.0.0.0/1과 128.0.0.0/1처럼 나눠 적어도 전체가 열리므로 IPv4 /8, IPv6 /16보다 넓은 대역은 받지 않음
 schema_rejects_open_ranges() {
   local key value
   for key in allow.github allow.jira trustedProxies; do
-    for value in '[]' '["0.0.0.0/0"]' '["::/0"]' '["10.0.0.1"]' '["10.0.0.0/33"]'; do
+    for value in '[]' '["0.0.0.0/0"]' '["::/0"]' '["10.0.0.1"]' '["10.0.0.0/33"]' '["0.0.0.0/1","128.0.0.0/1"]' \
+      '["10.0.0.0/7"]' '["::/1","8000::/1"]' '["2000::/15"]'; do
       if helm template bot-platform "$chart" -n "$ns" --set-json "ingress.$key=$value" >/dev/null 2>"$tmp/err"; then
         fail "렌더링이 성공함: $key $value" || return 1
       fi
       grep -qF "at '/ingress/${key//.//}" "$tmp/err" || { cat "$tmp/err"; return 1; }
+    done
+    for value in '["10.0.0.0/8"]' '["fd00::/16"]'; do
+      helm template bot-platform "$chart" -n "$ns" --set-json "ingress.$key=$value" >/dev/null 2>"$tmp/err" ||
+        { echo "렌더링이 실패함: $key $value"; cat "$tmp/err"; return 1; }
     done
   done
 }
@@ -128,10 +134,12 @@ script_rejects_open_ranges() {
   chmod +x "$tmp/bin/envoy"
   start A=1 || { cat "$tmp/start"; return 1; }
   for key in WEBHOOK_GITHUB_ALLOW WEBHOOK_JIRA_ALLOW WEBHOOK_TRUSTED_PROXIES; do
-    for value in '' 0.0.0.0/0 ::/0 192.0.2.0/24,0.0.0.0/0 192.0.2.1 192.0.2.0/33 "192.0.2.0/24'}"; do
+    for value in '' 0.0.0.0/0 ::/0 192.0.2.0/24,0.0.0.0/0 192.0.2.1 192.0.2.0/33 "192.0.2.0/24'}" \
+      0.0.0.0/1,128.0.0.0/1 10.0.0.0/7 ::/1,8000::/1 2000::/15; do
       if start "$key=$value"; then fail "시작함: $key=$value" || return 1; fi
       grep -qF "edge-proxy: $key" "$tmp/start" || { cat "$tmp/start"; return 1; }
     done
+    start "$key=10.0.0.0/8,fd00::/16" || { echo "시작하지 못함: $key"; cat "$tmp/start"; return 1; }
   done
   for value in WEBHOOK_HOST= 'WEBHOOK_HOST=*' PROXY_TLS= PROXY_TLS=yes; do
     if start "$value"; then fail "시작함: $value" || return 1; fi

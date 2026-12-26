@@ -215,7 +215,7 @@ temporal:
   - `postgres.backup.endpointURL`, `oidc.issuerURL`: `url`. `postgres.backup.retentionPolicy`: `^[1-9][0-9]*d$`
   - `egress.proxyURL`: `^(http://[A-Za-z0-9.-]+:[0-9]+)?$`. `egress.noProxy`와 `egress.allow.<구성요소>`: `egressHost`(소문자 호스트 이름)의 배열
   - `tls.certificates`: 인증서가 하나 이상. 항목마다 `dnsNames`(`name`의 배열)와 `usages`(`server auth`, `client auth`)가 비어 있지 않아야 하고 다른 키는 거부. `temporal-internode-tls`는 필수이고 `ca`가 `const: temporal-internode-ca`. 다른 인증서의 `ca`는 거부
-  - `ingress.trustedProxies`, `ingress.allow.*`: `cidrs`. 하나 이상의 `<주소>/<1 이상의 길이>`나 `<이름>.invalid`. 전체를 여는 `/0`은 거부
+  - `ingress.trustedProxies`, `ingress.allow.*`: `cidrs`. 하나 이상의 `<주소>/<길이>`나 `<이름>.invalid`. 길이는 IPv4 8 이상, IPv6 16 이상. `/0`과, 나눠 적어 전체를 여는 `/1` 두 개 같은 조합을 거부
   - `tls`, `ingress`, `oidc.groups`의 나머지와 `postgres.storageClass`, `postgres.backup.bucket`, `postgres.backup.volumeSnapshotClass`: `name`
   - `postgres.backup.endpointCIDRs`: `cidrs`나 빈 배열. `postgres.backup.endpointCASecret`: 문자열. `postgres.backup.snapshotsToKeep`: 1 이상의 정수. `postgres.backup.sidecarResources`: `pgResources`
   - `temporal.server.tls.{internode,frontend}`: `enabled`와 `requireClientAuth`가 `const: true`, `secretName`과 `serverName` 필수. internode의 `secretName`은 `const: temporal-internode-tls`. `temporal.web.tls`: `enabled`와 `enableHostVerification`이 `const: true`, 나머지는 같음
