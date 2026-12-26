@@ -1001,9 +1001,50 @@
                   "$ref": "#/definitions/name"
                 },
                 "serverName": {
-                  "$ref": "#/definitions/name"
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9.-]+$"
+                },
+                "mountPath": {
+                  "const": "/etc/temporal/tls"
                 }
               }
+            },
+            "additionalEnv": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "value"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "not": {
+                      "pattern": "TLS"
+                    }
+                  },
+                  "value": {
+                    "type": "string",
+                    "pattern": "^[^\\r\\n\u0085\u2028\u2029]*$"
+                  }
+                }
+              }
+            },
+            "additionalEnvSecretName": {
+              "const": ""
+            },
+            "additionalEnvConfigMapName": {
+              "const": ""
+            },
+            "additionalVolumeMounts": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "temporalAddress": {
+              "type": "string",
+              "pattern": "^([A-Za-z0-9.-]+:[0-9]+)?$"
             },
             "podDisruptionBudget": {
               "$ref": "#/definitions/temporalPdb"

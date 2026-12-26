@@ -218,7 +218,8 @@ temporal:
   - `ingress.trustedProxies`, `ingress.allow.*`: `cidrs`. 하나 이상의 `<주소>/<길이>`나 `<이름>.invalid`. 길이는 IPv4 8 이상, IPv6 16 이상. `/0`과, 나눠 적어 전체를 여는 `/1` 두 개 같은 조합을 거부
   - `tls`, `ingress`, `oidc.groups`의 나머지와 `postgres.storageClass`, `postgres.backup.bucket`, `postgres.backup.volumeSnapshotClass`: `name`
   - `postgres.backup.endpointCIDRs`: `cidrs`나 빈 배열. `postgres.backup.endpointCASecret`: 문자열. `postgres.backup.snapshotsToKeep`: 1 이상의 정수. `postgres.backup.sidecarResources`: `pgResources`
-  - `temporal.server.tls.{internode,frontend}`: `enabled`와 `requireClientAuth`가 `const: true`, `secretName`과 `serverName` 필수. internode의 `secretName`은 `const: temporal-internode-tls`. `temporal.web.tls`: `enabled`와 `enableHostVerification`이 `const: true`, 나머지는 같음
+  - `temporal.server.tls.{internode,frontend}`: `enabled`와 `requireClientAuth`가 `const: true`, `secretName`과 `serverName` 필수. internode의 `secretName`은 `const: temporal-internode-tls`. `temporal.web.tls`: `enabled`와 `enableHostVerification`이 `const: true`, `secretName`과 `serverName` 필수. `serverName`은 `^[A-Za-z0-9.-]+$`, `mountPath`는 `const: /etc/temporal/tls`
+  - `temporal.web`의 나머지 입력은 [UI의 호스트 검증을 끄는 입력 거부](../temporal.md#ui의-호스트-검증을-끄는-입력-거부)
   - `temporal.server.config.tls`: `refreshInterval`, `expirationChecks`, `systemWorker`만 받고 모두 필수. `systemWorker`는 `const`. 하위 차트가 `temporal.server.tls`로 만든 설정 위에 이 값을 덮어쓰므로 다른 키를 받으면 `requireClientAuth: false`가 위 `const`를 거치지 않음. 간격은 1초~59분, `warningWindow`는 `const: 336h`([인증서 교체](../temporal.md#인증서-교체))
   - `temporal.server.dynamicConfig`: `system.enableRingpopTLS`가 `const: [{value: true}]`
   - `emptyPlaintext`를 쓰는 `langfuse` 아래 25곳: `langfuse.salt.value`, `langfuse.encryptionKey.value`, `langfuse.nextauth.secret.value`, `langfuse.licenseKey.value`, `langfuse.smtp.connectionUrl`, `postgresql.auth.password`, `postgresql.directUrl`, `postgresql.shadowDatabaseUrl`, `redis.auth.password`, `clickhouse.auth.password`, `s3.auth.rootPassword`, `s3.accessKeyId.value`, `s3.secretAccessKey.value`, `s3Upload`를 쓰는 `s3.eventUpload`·`s3.mediaUpload`·`s3.batchExport`의 `accessKeyId.value`와 `secretAccessKey.value`, `langfuse.aiFeatures.apiKey.value`, `langfuse.gateway.serviceKey.value`, `langfuse.gateway.jwt.privateKey.value`, `langfuse.gateway.redis.auth.value`, `redis.sentinel.password`, `s3.gcs.credentials.value`. 뒤의 여섯 곳은 해당 기능이 꺼진 값에서도 거부
@@ -280,7 +281,7 @@ pending:
 - 새 키: 두 오버레이, `values.yaml`, 스키마, 이 문서의 표를 한 PR에서 고침
 - 새 키가 `values-diff-allow.yaml`의 `values` 절에 있는 패턴에 맞지 않으면 규칙을 이유와 함께 더함. ADR-0006 「값으로만 다른 것」에 드는 키만 가능(`tools/values-diff`, #4)
 - 템플릿이 `pending`의 키를 읽기 시작하면 그 항목을 지우고, 새로 생긴 렌더링 차이를 `rendered`에 이유와 함께 더함. 일부 키만 읽기 시작했으면 남은 키로 항목을 나눔
-- 부모 값을 하위 차트의 환경 변수로 넘길 때는 우산 차트가 ConfigMap을 만들고 하위 차트의 `additionalEnvFrom`(Langfuse)이나 `additionalEnvConfigMapName`(Temporal UI)으로 참조. 비공개 파일에 같은 주소를 두 번 적는 일을 막음
+- 부모 값을 하위 차트의 환경 변수로 넘길 때는 우산 차트가 ConfigMap을 만들고 하위 차트의 `additionalEnvFrom`(Langfuse)으로 참조. 비공개 파일에 같은 주소를 두 번 적는 일을 막음. Temporal UI의 `additionalEnvConfigMapName`은 [스키마가 거부](../temporal.md#ui의-호스트-검증을-끄는-입력-거부)
 
 ## 오류 종류와 실패 때 동작
 
@@ -324,6 +325,7 @@ pending:
 | `schema_rejects_mtls_off` | 불리언 여섯 개를 `false`로 주면 모두 거부 |
 | `schema_rejects_raw_temporal_tls` | `temporal.server.config.tls`에 끄는 값, 켜는 값, `null`을 하나씩 주면 모두 거부. 빈 객체는 설정을 바꾸지 않음 |
 | `schema_rejects_two_instances` | `instances: 2` 거부 |
+| `schema_rejects_web_host_verification_bypass` | `temporal.web`에 TLS 이름, 줄바꿈 값, `valueFrom`, `envFrom` 참조, 볼륨 마운트, 다른 `tls.mountPath`를 주면 거부. TLS와 무관한 한 줄 값은 렌더링됨 |
 | `schema_rejects_unknown_platform_key` | 새 객체 11곳(`postgres`, `postgres.clusters`, `postgres.clusters.runtime`, `postgres.backup`, `tls`, `ingress`, `ingress.hosts`, `ingress.allow`, `egress`, `oidc`, `oidc.groups`)의 모르는 키 거부 |
 | `private_values_ignored` | `git check-ignore`가 `values-company.private.yaml`을 무시 대상으로 답함 |
 
@@ -351,6 +353,7 @@ pending:
 | mTLS 강제 | `requireClientAuth`의 `const` 삭제 | `schema_rejects_mtls_off` |
 | mTLS 강제(직접 지정) | `temporal.server.config.tls`의 `additionalProperties: false` 삭제 | `schema_rejects_raw_temporal_tls` |
 | 인스턴스 수 | `instances.enum` 삭제 | `schema_rejects_two_instances` |
+| UI 호스트 검증 우회 | `temporal.web`의 `additionalEnv`, `additionalEnvSecretName`, `additionalEnvConfigMapName`, `additionalVolumeMounts`, `temporalAddress`, `tls.mountPath`, `tls.serverName` 규칙 가운데 하나 삭제 | `schema_rejects_web_host_verification_bypass` |
 | 플랫폼 키 오타 | `oidc`의 `additionalProperties` 삭제 | `schema_rejects_unknown_platform_key` |
 | 하위 차트 키 오타 | 두 오버레이에 `temporal.server.histroy.replicaCount` 추가 | `overlay_keys_take_effect` |
 | 쓰이지 않는 키 표시 | `tls.clusterIssuer`를 읽는 템플릿을 만들고 `pending`은 그대로 둠 | `overlay_keys_take_effect` |
