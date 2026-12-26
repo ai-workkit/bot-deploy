@@ -433,6 +433,19 @@ services:
 - 도구는 `docker compose`, `yq`(mikefarah v4), `python3`. bash 3.2에서 동작
 - `--profile '*'`로 렌더링. 주지 않으면 `profiles`가 붙은 서비스가 결과에서 빠져 규칙을 피함
 
+### 호스트 마운트의 허용 범위
+
+| 종류 | 원본 | 붙일 수 있는 서비스 |
+|---|---|---|
+| 바인드 볼륨 | `/srv/bot-platform/` 아래. 이 폴더 자체는 거부 | 모두 |
+| 바인드 볼륨 | `/etc/bot-platform/secrets`, 저장소의 `out/secrets` | `secrets-owner` |
+| 바인드 볼륨 | `/var/lib/docker/containers`, 읽기 전용 | `pg-audit` |
+| `secrets`의 `file` | `/etc/bot-platform/secrets`, 저장소의 `out/secrets` 아래 | 모두 |
+| `configs`의 `file` | 저장소 아래. 링크는 따라가서 판정 | 모두 |
+
+- 사내 서버의 `*_DATA`, `*_WAL`, 백업 경로는 `/srv/bot-platform/` 아래. 데이터 디스크는 그 아래에 마운트
+- `BOT_SECRETS_DIR`은 `/etc/bot-platform/secrets`나 `../out/secrets`
+
 ## 오류 종류와 실패 때 동작
 
 | 상황 | 막는 곳 | 메시지에 들어가는 말 | 동작 |
@@ -449,6 +462,10 @@ services:
 | 재시작 정책이 다르거나 아무도 기다리지 않는 일회성 서비스 | 규칙 검사 | `재시작 정책이 unless-stopped가 아님` | 같음 |
 | 환경 변수의 비밀값 | 규칙 검사 | `환경 변수에 비밀값: <키>`. 값은 출력하지 않음 | 같음 |
 | `cap_drop`·`no-new-privileges` 누락, `privileged`·`pid`·`ipc` 공유, `docker.sock`이나 그 상위 폴더 마운트, `use_api_socket` | 규칙 검사 | `cap_drop ALL 없음`, `no-new-privileges 없음`, `privileged·pid·ipc 공유 금지`, `docker.sock 마운트 금지` | 같음 |
+| `cap_add`가 `CHOWN`·`DAC_OVERRIDE`·`FOWNER`·`SETGID`·`SETUID` 밖. `DAC_READ_SEARCH`는 `read_only`이면서 그 권한 하나일 때만 | 규칙 검사 | `허용 목록 밖 cap_add: <값>` | 같음 |
+| `security_opt`에 `no-new-privileges:true` 밖의 값(`seccomp:unconfined`, `apparmor:unconfined` 등) | 규칙 검사 | `허용 목록 밖 security_opt: <값>` | 같음 |
+| `devices`, `device_cgroup_rules`, `gpus`, 장치 예약, `userns_mode`, `uts`, `cgroup`, `cgroup_parent`, `group_add`, `volumes_from`, `runtime`, `sysctls`, `post_start`, `pre_stop` | 규칙 검사 | `호스트 권한 설정 금지: <키>` | 같음 |
+| 허용 범위 밖 호스트 마운트([범위](#호스트-마운트의-허용-범위)) | 규칙 검사 | `허용 범위 밖 호스트 마운트: <경로>`, `허용하지 않는 마운트 종류: <종류>`, `볼륨 <이름>: driver·driver_opts·external 금지`, `config <이름>: 저장소 밖 파일: <경로>`, `secret <이름>: 비밀값 폴더 밖 파일: <경로>` | 같음 |
 | 네트워크 규칙 위반 | 규칙 검사 | `네트워크를 지정하지 않음`, `<edge, backup, replication> 네트워크는 <서비스>만`, `네트워크 <이름>: internal 아님` | 같음 |
 | 로그 회전 누락, 헬스 조건 없는 의존, 같은 데이터·WAL 볼륨(다른 Postgres와 같은 경로 포함) | 규칙 검사 | `로그 회전 없음`, `depends_on <이름>: 헬스 조건 없음`, `데이터·WAL 볼륨이 나뉘지 않음` | 같음 |
 | 라벨을 고치지 않은 설정 변경 | 규칙 검사 | `bot-platform.config 라벨이 설정 내용과 다름. 기대값 <12자리>` | 같음 |
@@ -476,6 +493,9 @@ services:
 | host 네트워크 금지 | `network_mode` 검사 삭제 | `rejects_host_network` |
 | 바깥 경로 차단 | `internal` 검사, `edge`·`backup`·`replication`의 서비스 검사, 기본 네트워크 검사 삭제 | `rejects_external_network`, `rejects_edge`, `rejects_backup_network`, `rejects_replication_network`, `rejects_default_network` |
 | 컨테이너 권한 축소 | `cap_drop` 검사, `no-new-privileges` 검사, `privileged`·`pid`·`ipc` 검사, `docker.sock` 검사 삭제 | `rejects_missing_cap_drop`, `rejects_new_privileges`, `rejects_privileged`, `rejects_host_pid`, `rejects_host_ipc`, `rejects_docker_socket` |
+| `cap_add`·`security_opt` 허용 목록 | 두 검사와 `DAC_READ_SEARCH`의 조건 삭제 | `rejects_cap_outside_list`, `rejects_read_search_without_conditions`, `rejects_security_opt_outside_list` |
+| 호스트 권한 설정 거부 | 키 하나나 장치 예약 검사 삭제 | `rejects_devices`, `rejects_device_cgroup_rules`, `rejects_gpus`, `rejects_host_userns`, `rejects_host_uts`, `rejects_host_cgroup`, `rejects_group_add`, `rejects_volumes_from`, `rejects_runtime`, `rejects_sysctls`, `rejects_lifecycle_hooks` |
+| 호스트 마운트의 허용 범위 | 마운트, 마운트 종류, 볼륨, config, secret 검사나 서비스·읽기 전용 조건 삭제 | `rejects_host_folder_mount`, `rejects_docker_log_mount_with_write`, `rejects_secrets_owner_other_folder`, `rejects_other_mount_type`, `rejects_volume_bound_to_host`, `rejects_config_outside_repo`, `rejects_secret_outside_secrets_folder` |
 | 고정한 이미지만 허용 | 이미지 목록 대조, `build` 검사 삭제 | `rejects_unknown_image`, `rejects_build` |
 | 재시작 정책 | 정책 검사 삭제 | `rejects_restart`, `rejects_unwaited_one_shot` |
 | 로그 회전 | 드라이버 조건, 옵션 조건 삭제 | `rejects_other_log_driver`, `rejects_unrotated_logs` |
