@@ -33,6 +33,7 @@ Compose     GitHub·Jira ─▶ (사내 앞단) ─▶ proxy:8443(TLS 종료) �
 
 - `X-Forwarded-For`는 연결한 주소가 `ingress.trustedProxies`(`WEBHOOK_TRUSTED_PROXIES`)에 있을 때만 읽음. 오른쪽부터 보면서 목록에 없는 첫 주소가 발신 IP. 그 왼쪽은 보낸 쪽이 적은 값이라 쓰지 않음
 - 다른 곳에서 온 연결은 헤더를 무시하고 연결 주소로 판정
+- 세 목록은 IPv4 `/8`, IPv6 `/16`보다 넓은 대역을 받지 않음. `/0`만 막으면 `0.0.0.0/1`과 `128.0.0.0/1`을 함께 적어 전체가 열림. `values.schema.json`과 프록시 스크립트(Helm, Compose 공통)가 같은 기준으로 검사. 스키마의 기준은 `postgres.backup.endpointCIDRs`와 `peerStore.endpointCIDRs`에도 적용
 - 회사가 채우는 값
 
 | 키 | 넣을 주소 |
@@ -71,6 +72,7 @@ compose/proxy/cert.sh check out/secrets webhook.localhost   # 도메인, 키 짝
 
 ## 남는 위험
 
+- 길이 검사는 항목마다 따로 함. `/8` 256개처럼 많이 나눠 적으면 여전히 전체가 열림
 - 본문을 다 받은 뒤 넘기므로 느리게 보내는 큰 요청이 겹치면 메모리 상한 256MiB를 넘을 수 있음. 허용된 주소에서만 가능하고 요청 하나는 10초 뒤 끊김
 - 속도 제한은 프록시마다 따로 셈. 레플리카가 2면 전체 상한도 두 배
 
