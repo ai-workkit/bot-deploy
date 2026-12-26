@@ -1358,6 +1358,58 @@
                   "$ref": "#/definitions/emptyPlaintext"
                 }
               }
+            },
+            "aiFeatures": {
+              "type": "object",
+              "properties": {
+                "apiKey": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "$ref": "#/definitions/emptyPlaintext"
+                    }
+                  }
+                }
+              }
+            },
+            "gateway": {
+              "type": "object",
+              "properties": {
+                "serviceKey": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "$ref": "#/definitions/emptyPlaintext"
+                    }
+                  }
+                },
+                "jwt": {
+                  "type": "object",
+                  "properties": {
+                    "privateKey": {
+                      "type": "object",
+                      "properties": {
+                        "value": {
+                          "$ref": "#/definitions/emptyPlaintext"
+                        }
+                      }
+                    }
+                  }
+                },
+                "redis": {
+                  "type": "object",
+                  "properties": {
+                    "auth": {
+                      "type": "object",
+                      "properties": {
+                        "value": {
+                          "$ref": "#/definitions/emptyPlaintext"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
             }
           }
         },
@@ -1397,6 +1449,14 @@
               "$ref": "#/definitions/image"
             },
             "auth": {
+              "type": "object",
+              "properties": {
+                "password": {
+                  "$ref": "#/definitions/emptyPlaintext"
+                }
+              }
+            },
+            "sentinel": {
               "type": "object",
               "properties": {
                 "password": {
@@ -1447,6 +1507,19 @@
             },
             "batchExport": {
               "$ref": "#/definitions/s3Upload"
+            },
+            "gcs": {
+              "type": "object",
+              "properties": {
+                "credentials": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "$ref": "#/definitions/emptyPlaintext"
+                    }
+                  }
+                }
+              }
             }
           }
         }

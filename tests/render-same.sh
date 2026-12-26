@@ -46,6 +46,12 @@ PLAINTEXT_PATHS = [
     "langfuse.s3.mediaUpload.secretAccessKey.value",
     "langfuse.s3.batchExport.accessKeyId.value",
     "langfuse.s3.batchExport.secretAccessKey.value",
+    "langfuse.langfuse.aiFeatures.apiKey.value",
+    "langfuse.langfuse.gateway.serviceKey.value",
+    "langfuse.langfuse.gateway.jwt.privateKey.value",
+    "langfuse.langfuse.gateway.redis.auth.value",
+    "langfuse.redis.sentinel.password",
+    "langfuse.s3.gcs.credentials.value",
 ]
 MTLS_PATHS = [
     "temporal.server.tls.internode.enabled",
