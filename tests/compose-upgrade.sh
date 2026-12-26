@@ -177,6 +177,7 @@ setup() {
 
   cat >"$work/common.env" <<ENV
 BOT_SECRETS_DIR=$work/secrets
+EXAMPLE_USER=$(id -u):$(id -g)
 POSTGRES_BACKUP_ENDPOINT_URL=https://s3.test:8443
 ENV
   printf '%s\n' POSTGRES_BACKUP_BUCKET=single PG_INIT=allow >"$work/c.env"
