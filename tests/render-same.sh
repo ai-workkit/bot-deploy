@@ -440,6 +440,11 @@ def schema_rejects_web_host_verification_bypass():
     ref = {"configMapKeyRef": {"name": "x", "key": "y"}}
     rejected_lines(extra({"name": "TEMPORAL_DEFAULT_NAMESPACE", "valueFrom": ref}),
                    [(f"{env}/0", "additional properties 'valueFrom' not allowed")])
+    # 목록이나 문자열이 아닌 입력은 위 규칙을 지나감
+    rejected_lines([*LOCAL, "--set", f"{env}=x"], [(env, "want array")])
+    rejected_lines([*LOCAL, "--set-json", f'{env}=["x"]'], [(f"{env}/0", "want object")])
+    rejected_lines(extra({"name": "TEMPORAL_DEFAULT_NAMESPACE", "value": ["x"]}),
+                   [(f"{env}/0/value", "want string")])
     for key in ("additionalEnvSecretName", "additionalEnvConfigMapName"):
         rejected_lines([*LOCAL, "--set", f"{web}.{key}=x"], [(f"{web}.{key}", "value must be ''")])
     # 설정 파일이 있는 경로에 다른 파일을 올리는 길
