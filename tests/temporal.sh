@@ -209,6 +209,8 @@ def every_service_has_a_disruption_budget():
     for path in [*(f"server.{s}" for s in SERVICES), "web"]:
         at = f"at '/temporal/{path.replace('.', '/')}"
         rejects(f"{at}'", "--set", f"temporal.{path}.podDisruptionBudget=null")
+        rejects(f"{at}/podDisruptionBudget': additional properties 'minAvailable' not allowed",
+                "--set", f"temporal.{path}.podDisruptionBudget.minAvailable=1")
         for wrong in ("null", "3"):
             rejects(f"{at}/podDisruptionBudget/maxUnavailable'", "--set", f"temporal.{path}.podDisruptionBudget.maxUnavailable={wrong}")
 

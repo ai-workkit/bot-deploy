@@ -24,6 +24,19 @@ tests:
           - exp_labels: {severity: ticket, cluster: ontology-pg, volume: ontology-pg-1}
             exp_annotations: {summary: "ontology-pg: 볼륨 ontology-pg-1의 14일 추세가 이어지면 29일 뒤 가득 참"}
 
+  # 앞 7일은 4분에 1.4MB, 뒤 7일은 4.2MB씩 늚. 14일 추세로는 39.3일 남고, 뒤 7일만 보면 26일쯤이라 울림
+  - name: "14일 전체의 추세를 봄. 뒤 7일에 빨라진 증가만으로는 울리지 않음"
+    interval: 4m
+    input_series:
+      - {series: 'kubelet_volume_stats_used_bytes{persistentvolumeclaim="runtime-pg-1"}', values: '1000000000+1400000x2520 4532200000+4200000x2579'}
+      - {series: 'kubelet_volume_stats_available_bytes{persistentvolumeclaim="runtime-pg-1"}', values: '40000000000x5100'}
+    promql_expr_test:
+      - expr: round(pg:volume:days_until_full, 0.1)
+        eval_time: 14d2h
+        exp_samples: [{labels: '{cluster="runtime-pg",volume="runtime-pg-1"}', value: 39.3}]
+    alert_rule_test:
+      - {eval_time: 14d2h, alertname: PostgresVolumeFullWithin30Days, exp_alerts: []}
+
   - name: "자료가 14일에 못 미치면 10일 뒤 가득 차는 추세여도 예측하지 않음"
     interval: 4m
     input_series:
