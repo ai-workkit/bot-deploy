@@ -17,6 +17,10 @@ x-postgres: &postgres
 x-server: &server
   <<: *postgres
   entrypoint: [/usr/local/bin/bot-postgres]
+  # archive-async의 고아 프로세스는 init이 거둠. Postgres가 1번 프로세스면 그 비정상 종료를 자기 자식의 것으로 보고 모든 세션을 끊음
+  init: true
+  # root인 init이 postgres 사용자의 프로세스에 종료 신호를 넘기려면 KILL이 필요함. 없으면 init이 먼저 끝나 Postgres가 강제 종료됨
+  cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID]
   # pg-audit이 이 라벨로 Postgres의 로그를 가려 읽음
   logging: {driver: json-file, options: {max-size: 10m, max-file: "5", labels: com.docker.compose.service}}
   stop_signal: SIGINT
@@ -110,7 +114,7 @@ services:
 
   runtime-pg:
     <<: *server
-    labels: {bot-platform.config: "b87797e10195"}
+    labels: {bot-platform.config: "c926e9b20ac0"}
     environment:
       <<: *environment
       PG_ROLE: runtime
@@ -199,7 +203,7 @@ services:
 
   ontology-pg:
     <<: *server
-    labels: {bot-platform.config: "b87797e10195"}
+    labels: {bot-platform.config: "c926e9b20ac0"}
     environment:
       <<: *environment
       PG_ROLE: ontology
@@ -291,7 +295,7 @@ services:
 
   temporal-pg:
     <<: *server
-    labels: {bot-platform.config: "b87797e10195"}
+    labels: {bot-platform.config: "c926e9b20ac0"}
     environment:
       <<: *environment
       PG_ROLE: temporal
@@ -362,7 +366,7 @@ services:
 
   langfuse-pg:
     <<: *server
-    labels: {bot-platform.config: "b87797e10195"}
+    labels: {bot-platform.config: "c926e9b20ac0"}
     environment:
       <<: *environment
       PG_ROLE: langfuse

@@ -193,8 +193,7 @@ admin() { local db=$1; shift; dc exec -T -u postgres "$db-pg" psql -XAtq -v ON_E
 compose_starts() {
   GOARCH=$(docker version -f '{{.Server.Arch}}') CGO_ENABLED=0 GOOS=linux \
     go build -trimpath -o "$tmp/bot-migrate" ./tools/migrate || return 1
-  # 백업 저장소가 없으면 archive-push가 실패하고, 컨테이너의 1번 프로세스인 Postgres가 고아가 된 그 프로세스의
-  # 종료 코드를 자기 자식의 비정상 종료로 보고 모든 세션을 끊음. 그래서 백업 서비스까지 띄우고 아카이브를 기다림
+  # 백업 저장소가 없으면 archive-push가 실패함. 백업 서비스까지 띄우고 아카이브를 기다림
   up pgbouncer runtime-pg-backup ontology-pg-backup &&
     wait_until 180 "runtime WAL 아카이브" archives runtime && wait_until 180 "ontology WAL 아카이브" archives ontology &&
     # 문장을 모두 남기는 서버에서도 비밀번호가 로그에 없어야 함

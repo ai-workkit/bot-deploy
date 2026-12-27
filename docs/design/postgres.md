@@ -169,6 +169,7 @@
 
 ### Compose의 pgBackRest
 
+- Postgres 서버 컨테이너의 1번 프로세스는 init(`init: true`). `archive-async`처럼 부모가 먼저 끝난 프로세스를 거둠. Postgres가 1번 프로세스면 그 비정상 종료를 자기 자식의 것으로 보고 모든 세션을 끊음. root인 init이 postgres 사용자에게 종료 신호를 넘기도록 `cap_add`에 `KILL`을 더함. 내려간 Postgres 프로세스의 유효 권한은 그대로 0
 - Postgres마다 백업 컨테이너 `<이름>-pg-backup` 하나. 같은 Postgres 이미지에서 `compose/postgres/ops.sh`를 돌림. 데이터 볼륨은 읽기 전용으로 붙임
 - Postgres 이미지에는 pgBackRest가 없음. 이미지를 새로 만들면 Helm과 다른 이미지가 되고 올릴 레지스트리와 갱신 절차가 필요해, Percona의 pgBackRest 이미지(다이제스트 고정)에서 실행 파일과 `libssh2`만 볼륨으로 넘김(`pgbackrest-files`)
 - 백업 시각은 UTC 17~20시에 클러스터마다 한 시간씩. 매일 차등, 6일 넘게 전체 백업이 없으면 전체. 놓치면 컨테이너가 뜬 뒤 바로 받음. 백업이 끝날 때마다 그 저장소를 `verify`

@@ -278,6 +278,7 @@ PG_INIT=allow compose/deploy.sh env/company.env env/company.private.env     # �
 | `logging` | `json-file`, `max-size: 10m`, `max-file: "5"` | 같음 |
 | `cap_drop` | `[ALL]`. 필요한 권한만 `cap_add` | 같음 |
 | `security_opt` | `["no-new-privileges:true"]` | 같음 |
+| `init` | `*-pg`는 `true`와 `cap_add`의 `KILL`. 고아 프로세스를 init이 거두고, root인 init이 postgres 사용자에게 종료 신호를 넘김 | 해당 없음 |
 | `networks` | 이름을 적음. 기본 네트워크를 쓰지 않음 | `network_mode: none` 허용 |
 | `depends_on` | `service_healthy`나 `service_completed_successfully` | 같음 |
 
@@ -474,12 +475,13 @@ services:
 | 재시작 정책이 다르거나 아무도 기다리지 않는 일회성 서비스 | 규칙 검사 | `재시작 정책이 unless-stopped가 아님` | 같음 |
 | 환경 변수의 비밀값 | 규칙 검사 | `환경 변수에 비밀값: <키>`. 값은 출력하지 않음 | 같음 |
 | `cap_drop`·`no-new-privileges` 누락, `privileged`·`pid`·`ipc` 공유, `docker.sock`이나 그 상위 폴더 마운트, `use_api_socket` | 규칙 검사 | `cap_drop ALL 없음`, `no-new-privileges 없음`, `privileged·pid·ipc 공유 금지`, `docker.sock 마운트 금지` | 같음 |
-| `cap_add`가 `CHOWN`·`DAC_OVERRIDE`·`FOWNER`·`SETGID`·`SETUID` 밖. `DAC_READ_SEARCH`는 `pg-audit`과 마이그레이션 작업(`migrate-install`을 뺀 일회성 `migrate-<서비스>`)이 `read_only`이면서 그 권한 하나일 때만 | 규칙 검사 | `허용 목록 밖 cap_add: <값>` | 같음 |
+| `cap_add`가 `CHOWN`·`DAC_OVERRIDE`·`FOWNER`·`SETGID`·`SETUID` 밖. `KILL`은 `*-pg`만. `DAC_READ_SEARCH`는 `pg-audit`과 마이그레이션 작업(`migrate-install`을 뺀 일회성 `migrate-<서비스>`)이 `read_only`이면서 그 권한 하나일 때만 | 규칙 검사 | `허용 목록 밖 cap_add: <값>` | 같음 |
 | `security_opt`에 `no-new-privileges:true` 밖의 값(`seccomp:unconfined`, `apparmor:unconfined` 등) | 규칙 검사 | `허용 목록 밖 security_opt: <값>` | 같음 |
 | `devices`, `device_cgroup_rules`, `gpus`, 장치 예약, `userns_mode`, `uts`, `cgroup`, `cgroup_parent`, `group_add`, `volumes_from`, `runtime`, `sysctls`, `post_start`, `pre_stop` | 규칙 검사 | `호스트 권한 설정 금지: <키>` | 같음 |
 | 허용 범위 밖 호스트 마운트([범위](#호스트-마운트의-허용-범위)) | 규칙 검사 | `허용 범위 밖 호스트 마운트: <경로>`, `읽기 전용이 아닌 호스트 마운트: <경로>`, `허용하지 않는 마운트 종류: <종류>`, `볼륨 <이름>: driver·driver_opts·external 금지`, `config <이름>: 저장소 밖 파일: <경로>`, `secret <이름>: 비밀값 폴더 밖 파일: <경로>` | 같음 |
 | 네트워크 규칙 위반 | 규칙 검사 | `네트워크를 지정하지 않음`, `<edge, backup, replication> 네트워크는 <서비스>만`, `네트워크 <이름>: internal 아님` | 같음 |
 | 로그 회전 누락, 헬스 조건 없는 의존, 같은 데이터·WAL 볼륨(다른 Postgres와 같은 경로 포함) | 규칙 검사 | `로그 회전 없음`, `depends_on <이름>: 헬스 조건 없음`, `데이터·WAL 볼륨이 나뉘지 않음` | 같음 |
+| `*-pg`에 `init: true`나 `cap_add`의 `KILL`이 없음 | 규칙 검사 | `init: true 없음`, `cap_add KILL 없음. init이 Postgres에 종료 신호를 넘기지 못함` | 같음 |
 | 라벨을 고치지 않은 설정 변경 | 규칙 검사 | `bot-platform.config 라벨이 설정 내용과 다름. 기대값 <12자리>` | 같음 |
 | 빈 데이터 볼륨, `PG_INIT=deny` | 진입 스크립트 | `데이터 볼륨이 비어 있음` | 컨테이너가 1로 끝나고 재시작을 반복. 기록하지 않음 |
 | 시점 복구 결과가 목표 시각과 다름 | 진입 스크립트 | `복구한 시각이 목표와 다름` | 컨테이너가 1로 끝남. 데이터를 쓰지 않음 |
@@ -506,6 +508,7 @@ services:
 | 바깥 경로 차단 | `internal` 검사, `edge`·`backup`·`replication`의 서비스 검사, 기본 네트워크 검사 삭제 | `rejects_external_network`, `rejects_edge`, `rejects_backup_network`, `rejects_replication_network`, `rejects_default_network` |
 | 컨테이너 권한 축소 | `cap_drop` 검사, `no-new-privileges` 검사, `privileged`·`pid`·`ipc` 검사, `docker.sock` 검사 삭제 | `rejects_missing_cap_drop`, `rejects_new_privileges`, `rejects_privileged`, `rejects_host_pid`, `rejects_host_ipc`, `rejects_docker_socket` |
 | `cap_add`·`security_opt` 허용 목록 | 두 검사와 `DAC_READ_SEARCH`의 조건 삭제 | `rejects_cap_outside_list`, `rejects_read_search_without_conditions`, `rejects_read_search_on_other_service`, `rejects_read_search_on_other_migrate_service`, `rejects_security_opt_outside_list` |
+| Postgres의 `init`과 `KILL` | 두 검사 중 하나 삭제 | `rejects_postgres_without_init`, `rejects_postgres_without_kill` |
 | 호스트 권한 설정 거부 | 키 하나나 장치 예약 검사 삭제 | `rejects_devices`, `rejects_device_cgroup_rules`, `rejects_gpus`, `rejects_host_userns`, `rejects_host_uts`, `rejects_host_cgroup`, `rejects_group_add`, `rejects_volumes_from`, `rejects_runtime`, `rejects_sysctls`, `rejects_lifecycle_hooks` |
 | 호스트 마운트의 허용 범위 | 마운트, 마운트 종류, 볼륨, config, secret 검사나 서비스·원본 경로·읽기 전용·버전 접미사 조건 삭제 | `rejects_host_folder_mount`, `rejects_mount_outside_service_paths`, `rejects_read_only_mount_with_write`, `rejects_other_folder_suffix`, `rejects_docker_log_mount_with_write`, `rejects_secrets_owner_other_folder`, `rejects_other_mount_type`, `rejects_volume_bound_to_host`, `rejects_config_outside_repo`, `rejects_secret_outside_secrets_folder` |
 | 고정한 이미지만 허용 | 이미지 목록 대조, `build` 검사 삭제 | `rejects_unknown_image`, `rejects_build` |

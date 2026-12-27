@@ -212,6 +212,31 @@ local_values_back_up_to_one_repo() {
   return "$rc"
 }
 
+# 고아 프로세스의 비정상 종료가 세션을 끊지 않고, 컨테이너를 멈추면 Postgres가 정상 종료함
+server_reaps_orphans_and_stops_cleanly() {
+  echo POSTGRES_BACKUP_ENDPOINT_URL=none >>"$work/c.env"
+  orphan_and_stop
+  local rc=$?
+  dc c down -v >/dev/null 2>&1
+  : >"$work/c.env"
+  return "$rc"
+}
+orphan_and_stop() {
+  local cid session
+  start c allow runtime-pg || return 1
+  cid=$(dc c ps -q runtime-pg)
+  sql c -c 'SELECT pg_sleep(8)' >"$work/session" 2>&1 &
+  session=$!
+  until_ok 10 is c "SELECT count(*) FROM pg_stat_activity WHERE wait_event = 'PgSleep'" 1 || fail "세션이 없음" || return 1
+  # 부모가 먼저 끝난 프로세스는 컨테이너의 1번 프로세스에 붙음. 종료 코드 3으로 끝남
+  docker exec -u postgres "$cid" sh -c '(sleep 1; exit 3) >/dev/null 2>&1 &' || return 1
+  wait "$session" || { cat "$work/session"; logs c --tail 20 runtime-pg; fail "고아 프로세스가 끝나자 세션이 끊김"; return; }
+  if logged c 'untracked child process'; then fail "Postgres가 고아 프로세스를 거둠"; return; fi
+  dc c stop runtime-pg >"$work/up" 2>&1 || { cat "$work/up"; return 1; }
+  logged c 'database system is shut down' || { logs c --tail 20 runtime-pg; fail "정상 종료하지 않음"; return; }
+  [ "$(docker inspect -f '{{.State.ExitCode}}' "$cid")" = 0 ] || fail "종료 코드가 0이 아님"
+}
+
 primary_backs_up_to_both_repos() {
   start a allow runtime-pg-backup postgres-peer || return 1
   until_ok 180 has_backups a 2 || { logs a runtime-pg-backup; fail "두 저장소에 백업이 없음"; return; }
@@ -529,7 +554,8 @@ pull=${PULL:-missing}
 
 ran=0
 start_time=$SECONDS
-for t in setup empty_volume_is_refused storage_certificate_is_verified local_values_back_up_to_one_repo primary_backs_up_to_both_repos \
+for t in setup empty_volume_is_refused storage_certificate_is_verified local_values_back_up_to_one_repo \
+  server_reaps_orphans_and_stops_cleanly primary_backs_up_to_both_repos \
   second_backup_is_differential repo_is_encrypted archives_within_archive_timeout audits_ddl serves_verified_tls \
   verify_detects_corruption check_failure_is_reported \
   sync_without_standby_is_refused only_peer_can_reach_replication_port standby_streams standby_accepts_exporter \
