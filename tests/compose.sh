@@ -66,6 +66,8 @@ pg_dirs = ("/var/lib/postgresql/data", "/var/lib/postgresql/wal")
 sockets = ("/run/docker.sock", "/var/run/docker.sock")
 # Docker 기본 권한 안에 있는 것만. 진입 스크립트가 파일 소유자를 바꾸고 사용자를 내릴 때 씀
 base_caps = {"CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"}
+# init을 1번 프로세스로 두는 Postgres 서버. root인 init이 postgres 사용자에게 신호를 넘기므로 KILL을 더 받음
+pg_servers = {f"{cluster}-pg" for cluster in ("runtime", "ontology", "temporal", "langfuse")}
 # 컨테이너 밖에 닿는 설정. 쓰는 서비스가 없으므로 값이 있으면 거부
 host_keys = ("devices", "device_cgroup_rules", "gpus", "userns_mode", "uts", "cgroup", "cgroup_parent",
              "group_add", "volumes_from", "runtime", "sysctls", "post_start", "pre_stop")
@@ -232,7 +234,7 @@ for name, s in services.items():
 
     added = s.get("cap_add") or []
     for cap in added:
-        if cap in base_caps:
+        if cap in base_caps or (cap == "KILL" and name in pg_servers):
             continue
         # 소유자가 다른 0600 파일을 읽는 root. pg-audit과 마이그레이션 작업(compose/migrate/의 up)만,
         # 이 권한 하나만 받고 루트 파일 시스템이 읽기 전용일 때
@@ -240,6 +242,11 @@ for name, s in services.items():
         if cap == "DAC_READ_SEARCH" and (name == "pg-audit" or migration) and added == [cap] and s.get("read_only"):
             continue
         bad(f"허용 목록 밖 cap_add: {cap}")
+    if name in pg_servers:
+        if s.get("init") is not True:
+            bad("init: true 없음")
+        if "KILL" not in added:
+            bad("cap_add KILL 없음. init이 Postgres에 종료 신호를 넘기지 못함")
     for option in s.get("security_opt") or []:
         if option != "no-new-privileges:true":
             bad(f"허용 목록 밖 security_opt: {option}")
@@ -475,7 +482,7 @@ rejects_docker_socket() {
 
 rejects_cap_outside_list() {
   local cap
-  for cap in ALL SYS_ADMIN NET_ADMIN SYS_PTRACE CAP_CHOWN chown; do
+  for cap in ALL SYS_ADMIN NET_ADMIN SYS_PTRACE CAP_CHOWN chown KILL; do
     ui "cap_add: [$cap]" "허용 목록 밖 cap_add: $cap" || { echo "$cap"; return 1; }
   done
 }
@@ -513,7 +520,10 @@ rejects_read_search_on_other_service() {
 for name, s in p["services"].items():
     if name != "pg-audit":
         s["read_only"], s["cap_add"] = True, ["DAC_READ_SEARCH"]
-        want.append(f"{name}: 허용 목록 밖 cap_add: DAC_READ_SEARCH")'
+        want.append(f"{name}: 허용 목록 밖 cap_add: DAC_READ_SEARCH")
+        # cap_add를 갈아 끼우면 Postgres 서버의 KILL도 없어짐
+        if name in ("langfuse-pg", "ontology-pg", "runtime-pg", "temporal-pg"):
+            want.append(f"{name}: cap_add KILL 없음. init이 Postgres에 종료 신호를 넘기지 못함")'
 }
 # migration_job <이름> <재시작 정책>: 읽기 전용이고 DAC_READ_SEARCH만 받는 서비스를 temporal-ui가 기다림
 migration_job() {
@@ -708,6 +718,21 @@ rejects_missing_wal_volume() {
     'runtime-pg: 데이터·WAL 볼륨이 나뉘지 않음'
 }
 
+rejects_postgres_without_init() {
+  local name
+  for name in langfuse-pg ontology-pg runtime-pg temporal-pg; do
+    rejects "services: {$name: {init: !reset null}}" "$name: init: true 없음" &&
+      rejects "services: {$name: {init: false}}" "$name: init: true 없음" || return 1
+  done
+}
+rejects_postgres_without_kill() {
+  local name
+  for name in langfuse-pg ontology-pg runtime-pg temporal-pg; do
+    rejects "services: {$name: {cap_add: !override [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]}}" \
+      "$name: cap_add KILL 없음. init이 Postgres에 종료 신호를 넘기지 못함" || return 1
+  done
+}
+
 rejects_stale_config_label() {
   cp compose/postgres/entrypoint.sh "$tmp/entrypoint.sh"
   echo '# 바뀜' >>"$tmp/entrypoint.sh"
@@ -870,7 +895,8 @@ for t in rules_pass_local rules_pass_company rules_pass_pair rejects_replication
   rejects_secrets_owner_other_folder rejects_config_outside_repo rejects_secret_outside_secrets_folder \
   rejects_volume_bound_to_host rejects_other_mount_type rejects_unknown_image rejects_build rejects_restart rejects_unwaited_one_shot \
   rejects_other_log_driver rejects_unrotated_logs rejects_plain_secret rejects_unverified_postgres_tls \
-  rejects_shared_data_and_wal rejects_backup_of_other_postgres rejects_missing_wal_volume rejects_stale_config_label rejects_started_dependency \
+  rejects_shared_data_and_wal rejects_backup_of_other_postgres rejects_missing_wal_volume rejects_postgres_without_init rejects_postgres_without_kill \
+  rejects_stale_config_label rejects_started_dependency \
   render_ignores_shell_variables temporal_pool_fits_postgres temporal_shards_match_chart \
   env_same_keys env_values_differ env_has_no_secret_keys env_keys_used_or_pending variables_are_required \
   company_blank_keys_match_site company_without_site_rejected \
