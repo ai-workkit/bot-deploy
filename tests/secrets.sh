@@ -37,8 +37,24 @@ PATH=$tmp/bin:$PATH
 
 # 값에 셸과 JSON의 특수문자를 섞어 글자 그대로 옮기는지 봄
 vars=$(yq -r '.secrets[].keys[] | .env // ""' secrets.schema.yaml | grep .)
+# Compose가 큰따옴표 안에 넣는 "<Secret>/<키>". PgBouncer의 역할 비밀번호와 OpenSearch 헬스체크
+quoted_refs() {
+  local source
+  for source in $(yq -r '.services.pgbouncer.secrets[] | select((.target // "") | test("^role-")) | .source' \
+    compose/pgbouncer.yaml) opensearch-admin-password; do
+    S=$source yq -N -r '.secrets[strenv(S)].file // ""' compose/*.yaml | grep . | sort -u |
+      sed 's|^${BOT_SECRETS_DIR:?}/||'
+  done
+}
+quoted_vars=$(for ref in $(quoted_refs); do
+  S=${ref%/*} K=${ref#*/} yq -r '.secrets[] | select(.name == strenv(S)) | .keys[] | select(.key == strenv(K)) | .env' \
+    secrets.schema.yaml
+done)
+# 큰따옴표 안에 넣는 값은 큰따옴표와 역슬래시 대신 작은따옴표를 섞음
 for var in $vars; do
-  printf '%s=fake-%s$(x)"\\ %s%s\n' "$var" "$var" "$RANDOM" "$RANDOM"
+  special=\"\\
+  ! grep -qx "$var" <<<"$quoted_vars" || special="'"
+  printf '%s=fake-%s$(x)%s %s%s\n' "$var" "$var" "$special" "$RANDOM" "$RANDOM"
 done >"$tmp/good.env"
 chmod 600 "$tmp/good.env"
 value() { sed -n "s/^$1=//p" "$tmp/good.env"; }
@@ -451,6 +467,50 @@ malformed_env_is_rejected() {
     [ ! -e "$tmp/out" ]
 }
 
+# 큰따옴표 안에 들어가는 비밀번호는 큰따옴표와 역슬래시를 거부하고 값을 출력하지 않음
+quote_and_backslash_are_rejected() {
+  local var value ref
+  [ "$(wc -w <<<"$quoted_vars")" -eq 7 ] || { echo "대상이 7개가 아님: $quoted_vars"; return 1; }
+  for var in $quoted_vars; do
+    for value in 'leak"me' 'leak\me'; do
+      rm -rf "$tmp/out" "$tmp/apply.args"
+      { grep -v "^$var=" "$tmp/good.env"; printf '%s=%s\n' "$var" "$value"; } >"$tmp/quoted.env"
+      chmod 600 "$tmp/quoted.env"
+      fails "큰따옴표나 역슬래시가 든 값(인증 설정이 깨짐): $var" files --env "$tmp/quoted.env" --out "$tmp/out" || return 1
+      ! grep -qF -e "$value" "$tmp/err" "$tmp/stdout" || { echo "값이 출력됨: $var"; return 1; }
+      fails "$var" k8s --context fake --env "$tmp/quoted.env" || return 1
+      ! grep -qF -e "$value" "$tmp/err" "$tmp/stdout" || { echo "값이 출력됨: $var"; return 1; }
+      if [ -e "$tmp/out" ] || [ -e "$tmp/apply.args" ]; then echo "일부를 만듦: $var"; return 1; fi
+    done
+  done
+  # 직접 둔 파일
+  generate || return 1
+  for ref in $(quoted_refs); do
+    cp -p "$tmp/out/$ref" "$tmp/saved"
+    for value in 'leak"me' 'leak\me'; do
+      printf '%s' "$value" >"$tmp/out/$ref"
+      fails "큰따옴표나 역슬래시가 든 값(인증 설정이 깨짐): $tmp/out/$ref" check --out "$tmp/out" || return 1
+      ! grep -qF -e "$value" "$tmp/err" "$tmp/stdout" || { echo "값이 출력됨: $ref"; return 1; }
+    done
+    cp -p "$tmp/saved" "$tmp/out/$ref"
+  done
+  secrets check --out "$tmp/out" >/dev/null
+}
+
+# 내용을 읽지 못하면 통과시키지 않음. 다른 사용자의 0600 파일은 root 없이 못 만들어 grep의 실패를 흉내 냄
+check_rejects_unreadable_values() {
+  generate || return 1
+  mkdir -p "$tmp/nogrep"
+  printf '#!/bin/sh\nexit 2\n' >"$tmp/nogrep/grep"
+  chmod +x "$tmp/nogrep/grep"
+  if PATH=$tmp/nogrep:$PATH local/secrets.sh check --out "$tmp/out" >"$tmp/stdout" 2>"$tmp/err"; then
+    echo "성공함"
+    return 1
+  fi
+  command grep -qF "읽지 못해 값의 문자를 확인하지 못함: $tmp/out/opensearch-admin/password" "$tmp/err" ||
+    { cat "$tmp/err"; return 1; }
+}
+
 # 성공과 실패 경로의 화면 출력에 값, base64 값, 조립한 S3 설정이 없음. bash -x로 불러도 같음
 output_never_contains_values() {
   local log=$tmp/log var v
@@ -500,7 +560,8 @@ for t in files_hold_every_schema_key files_hold_env_values seaweedfs_config_matc
   missing_keys_are_rejected env_file_must_be_0600 check_rejects_bad_files \
   check_rejects_open_folders blocked_target_changes_nothing out_inside_repo_must_be_ignored \
   git_failure_is_reported_apart check_follows_out_symlink \
-  malformed_env_is_rejected output_never_contains_values \
+  malformed_env_is_rejected quote_and_backslash_are_rejected \
+  check_rejects_unreadable_values output_never_contains_values \
   bad_arguments_are_rejected secret_files_are_ignored_by_git; do
   ran=$((ran + 1))
   if "$t"; then echo "ok $t"; else echo "FAIL $t"; failed=$((failed + 1)); fi
