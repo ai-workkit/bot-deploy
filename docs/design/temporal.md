@@ -278,6 +278,25 @@ frontend의 API 전부. 이 역할만 부를 수 있는 API의 이름은 `tempor
   - 사람이 쓰는 화면의 인바운드 경로. 지금 있는 것은 웹훅 전용([웹훅 인바운드](ingress.md))
   - 사람별 권한. 지금은 UI에 닿는 사람이 모두 `temporal-web`의 역할 `operator`를 씀([권한](#권한))
 
+### UI의 호스트 검증을 끄는 입력 거부
+
+UI 이미지(2.61.0)는 환경 변수를 설정 파일 틀 `config/docker.yaml`에 따옴표 없이 넣은 뒤 읽음. 차트가 넣은 `TEMPORAL_TLS_ENABLE_HOST_VERIFICATION=true`를 값 파일이 바꾸지 못하게 스키마가 `temporal.web`의 아래 입력을 거부.
+
+| 입력 | 규칙 | 거부하는 까닭 |
+|---|---|---|
+| `additionalEnv[].name` | 허용 목록. 지금 필요한 이름이 없어 빈 배열만(`maxItems: 0`) | 같은 이름을 뒤에 적으면 뒤의 값이 적용됨. 진입점과 로더가 읽는 변수도 있어 이름을 하나씩 막지 않음 |
+| `additionalEnv[].value` | 줄바꿈 문자(CR, LF, U+0085, U+2028, U+2029) 거부 | TLS와 무관한 이름의 값에 `---`를 넣으면 뒤의 `tls` 절이 무시됨 |
+| `additionalEnv[]` | `name`과 `value`만. `valueFrom` 거부 | Secret과 ConfigMap의 값은 스키마가 볼 수 없음 |
+| `additionalEnvSecretName`, `additionalEnvConfigMapName` | 빈 문자열만 | 같음. 차트가 적지 않은 `TEMPORAL_TLS_*`도 들어옴 |
+| `additionalVolumeMounts` | 빈 배열만 | 설정 파일 틀을 다른 파일로 바꿀 수 있음 |
+| `tls.mountPath` | `const: /etc/temporal/tls` | 인증서 Secret을 설정 디렉터리에 올릴 수 있고, 값이 `TEMPORAL_TLS_CA` 등에도 들어감 |
+| `tls.serverName`, `temporalAddress` | 호스트 이름과 `호스트:포트` 형식 | 설정 파일 틀에 들어가는 값. `temporalAddress`는 매니페스트에도 따옴표 없이 들어감 |
+
+- 같은 이름의 중복과 줄바꿈 값은 이미지를 Docker로 띄워 확인. SAN이 다른 서버 인증서를 쓰면 기본값은 악수를 거부하고, 위 입력은 받아들임. 쿠버네티스에서는 돌려 보지 못함
+- 환경 변수가 필요한 작업은 `maxItems: 0`을 지우고 그 이름만 `additionalEnv[].name`의 `enum`에 올림. 줄바꿈 값과 `valueFrom` 거부는 유지
+- UI에 비밀값을 넘겨야 하는 SSO 작업은 `valueFrom`을 필요한 이름에만 여는 규칙을 함께 정해야 함
+- Compose의 UI 환경 변수는 `compose/data.yaml`에 고정돼 있고 값 파일 입력이 없음
+
 ## 지표와 경보
 
 수집, 평가, 알림은 [Postgres와 같은 Prometheus와 Alertmanager](postgres.md#모니터링과-경보)를 씀. 이슈 #36.

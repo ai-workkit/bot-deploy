@@ -422,6 +422,50 @@ def schema_rejects_authorization_bypass():
                   f"막지 않음: {name}\n{out.stderr}")
 
 
+def schema_rejects_web_host_verification_bypass():
+    web = "temporal.web"
+    env = f"{web}.additionalEnv"
+
+    def extra(*entries):
+        return [*LOCAL, "--set-json", f"{env}={json.dumps(list(entries))}"]
+
+    # 진입점과 로더가 읽는 변수도 있어 허용 목록으로 둠. 지금 필요한 이름이 없어 빈 배열만 받음
+    for name in ("TEMPORAL_TLS_ENABLE_HOST_VERIFICATION", "TEMPORAL_TLS_SERVER_NAME",
+                 "TEMPORAL_TLS_CA", "TEMPORAL_TLS_CA_DATA", "BASH_ENV", "ENV", "LD_PRELOAD",
+                 "LD_LIBRARY_PATH", "PATH", "TEMPORAL_CONFIG_DIR", "TEMPORAL_ROOT",
+                 "TEMPORAL_ENVIRONMENT", "TEMPORAL_ADDRESS", "TEMPORAL_DEFAULT_NAMESPACE", "ARBITRARY_X"):
+        rejected_lines(extra({"name": name, "value": "x"}), [(env, "maxItems")])
+    # UI는 환경 변수를 설정 파일에 따옴표 없이 넣어, 다른 이름의 줄바꿈 값으로도 tls 절이 무시됨
+    for newline in ("\n", "\r", "\u0085", "\u2028", "\u2029"):
+        rejected_lines(extra({"name": "TEMPORAL_DEFAULT_NAMESPACE", "value": f"default{newline}---"}),
+                       [(f"{env}/0/value", "does not match pattern")])
+    # Secret과 ConfigMap의 값은 스키마가 볼 수 없음
+    ref = {"configMapKeyRef": {"name": "x", "key": "y"}}
+    rejected_lines(extra({"name": "TEMPORAL_DEFAULT_NAMESPACE", "valueFrom": ref}),
+                   [(f"{env}/0", "additional properties 'valueFrom' not allowed")])
+    # 목록이나 문자열이 아닌 입력은 위 규칙을 지나감
+    rejected_lines([*LOCAL, "--set", f"{env}=x"], [(env, "want array")])
+    rejected_lines([*LOCAL, "--set-json", f'{env}=["x"]'], [(f"{env}/0", "want object")])
+    rejected_lines(extra({"name": "TEMPORAL_DEFAULT_NAMESPACE", "value": ["x"]}),
+                   [(f"{env}/0/value", "want string")])
+    for key in ("additionalEnvSecretName", "additionalEnvConfigMapName"):
+        rejected_lines([*LOCAL, "--set", f"{web}.{key}=x"], [(f"{web}.{key}", "value must be ''")])
+    # 설정 파일이 있는 경로에 다른 파일을 올리는 길
+    mounts = [{"name": "x", "mountPath": "/home/ui-server/config"}]
+    rejected_lines([*LOCAL, "--set-json", f"{web}.additionalVolumeMounts={json.dumps(mounts)}"],
+                   [(f"{web}.additionalVolumeMounts", "maxItems")])
+    rejected_lines([*LOCAL, "--set", f"{web}.tls.mountPath=/home/ui-server/config"],
+                   [(f"{web}.tls.mountPath", "value must be '/etc/temporal/tls'")])
+    for path in (f"{web}.temporalAddress", f"{web}.tls.serverName"):
+        rejected_lines([*LOCAL, "--set-json", f"{path}={json.dumps('frontend:7233' + chr(10) + '---')}"],
+                       [(path, "does not match pattern")])
+    # 빈 배열과 주소 지정은 그대로 렌더링됨
+    pod = render(*extra(), "--set", f"{web}.temporalAddress=temporal-frontend:7233")[
+        "Deployment/bot-platform-temporal-web"]["spec"]["template"]["spec"]
+    address = {"name": "TEMPORAL_ADDRESS", "value": "temporal-frontend:7233"}
+    check(address in pod["containers"][0]["env"], f"지정한 주소가 없음: {pod['containers'][0]['env']}")
+
+
 def schema_rejects_two_instances():
     paths = [f"postgres.clusters.{c}.instances" for c in CLUSTERS]
     rejected_lines(sets("--set", [(p, 2) for p in paths]), [(p, "value must be one of 1, 3") for p in paths])
@@ -448,6 +492,7 @@ TESTS = [
     schema_rejects_proxy_credentials, schema_rejects_malformed_size, schema_rejects_malformed_retention,
     schema_rejects_mtls_off, schema_rejects_raw_temporal_tls, schema_rejects_authorization_bypass,
     schema_rejects_two_instances, schema_rejects_unknown_platform_key, private_values_ignored,
+    schema_rejects_web_host_verification_bypass,
 ]
 failed = 0
 for test in TESTS:
