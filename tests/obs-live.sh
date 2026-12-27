@@ -123,7 +123,7 @@ example_run_is_stored() {
   [ "$(yq -p=json '.data | length' "$tmp/observations.json")" = 3 ] || { cat "$tmp/observations.json"; return 1; }
 }
 
-# 대시보드의 위젯마다 같은 조건으로 조회. 봇별 실행 수에 예제 봇이 나와야 함
+# 대시보드의 위젯마다 같은 조건으로 조회. 아래에 적은 위젯 말고는 값이 있어야 하고, 봇별 실행 수에 예제 봇이 나와야 함
 dashboard_shows_example_run() {
   api '/api/public/unstable/dashboards?limit=100' >"$tmp/dashboards.json" &&
     api '/api/public/unstable/dashboard-widgets?limit=100' >"$tmp/widgets.json" || return 1
@@ -135,6 +135,11 @@ import urllib.parse
 
 tmp = sys.argv[1]
 wanted = json.load(open("charts/bot-platform/templates/obs/_dashboards.json.tpl", encoding="utf-8"))
+# 값이 비어도 되는 위젯. 예제 실행에는 오류가 없고, 예제의 모델은 단가가 없어 비용이 나오지 않음
+may_be_empty = {"봇 실행: 봇별 오류 수", "봇 실행: 모델별 비용(USD)"}
+unknown = may_be_empty - {w["name"] for d in wanted for w in d["widgets"]}
+assert not unknown, f"정의에 없는 위젯: {unknown}"
+expected = []
 dashboards = {d["name"]: d for d in json.load(open(f"{tmp}/dashboards.json", encoding="utf-8"))["data"]}
 widgets = {w["id"]: w for w in json.load(open(f"{tmp}/widgets.json", encoding="utf-8"))["data"]}
 now = datetime.datetime.now(datetime.timezone.utc)
@@ -149,15 +154,40 @@ for want in wanted:
                  "fromTimestamp": (now - datetime.timedelta(days=1)).isoformat(),
                  "toTimestamp": (now + datetime.timedelta(hours=1)).isoformat()}
         print("/api/public/v2/metrics?query=" + urllib.parse.quote(json.dumps(query)))
+        expected.append({"name": w["name"], "may_be_empty": w["name"] in may_be_empty,
+                         "values": [f"{m['agg']}_{m['measure']}" for m in w["metrics"]]})
+with open(f"{tmp}/expected.json", "w", encoding="utf-8") as f:
+    json.dump(expected, f)
 PY
   local path n=0
   while read -r path <&3; do
     n=$((n + 1))
     api "$path" >"$tmp/metrics-$n.json" || return 1
-    [ "$(yq -p=json '.data | length' "$tmp/metrics-$n.json")" -gt 0 ] || { echo "위젯 ${n}에 값이 없음"; cat "$tmp/metrics-$n.json"; }
   done 3<"$tmp/queries"
-  cat "$tmp/metrics-1.json"
+  widgets_have_values "$tmp" || return 1
   [ "$n" -eq 6 ] && grep -q 'review-bot' "$tmp/metrics-1.json" && ! grep -q 'obs-daily' "$tmp/metrics-1.json"
+}
+
+# widgets_have_values <폴더>: expected.json의 순서대로 metrics-<번호>.json에 0보다 큰 값이 있는지. 행만 있고 값이 0이나 null이면 빈 것
+widgets_have_values() {
+  PYTHONUTF8=1 python3 - "$1" <<'PY'
+import json
+import sys
+
+tmp = sys.argv[1]
+errors = []
+with open(f"{tmp}/expected.json", encoding="utf-8") as f:
+    expected = json.load(f)
+for n, want in enumerate(expected, 1):
+    with open(f"{tmp}/metrics-{n}.json", encoding="utf-8") as f:
+        rows = json.load(f)["data"]
+    found = all(any(float(row.get(key) or 0) > 0 for row in rows) for key in want["values"])
+    print(f"{want['name']}: {json.dumps(rows, ensure_ascii=False)}")
+    if not found and not want["may_be_empty"]:
+        errors.append(f"위젯에 값이 없음: {want['name']}")
+print("\n".join(errors))
+sys.exit(1 if errors else 0)
+PY
 }
 
 # Langfuse를 멈춘 채 받고, Collector를 강제로 죽이고 컨테이너까지 바꾼 뒤에도 전달되는지 봄
