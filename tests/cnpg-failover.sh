@@ -484,7 +484,7 @@ JSON
     "${at}:01:23.9Z" old-1 "Client.Timeout exceeded\n" "${at}:01:25Z" other-2 "다른 파드" >"$tmp/operator.log"
   # 장애 시각 2026-01-01T00:00:00Z
   report_timeline 1767225600000 1767225705000 1767225715000 "$tmp/events" "$tmp/operator.log" old-1 >"$tmp/out" || return 1
-  diff - "$tmp/out" <<'OUT'
+  diff - "$tmp/out" <<'OUT' || return 1
   +44초 NodeNotReady p
   +47초 NodeNotReady n
   +84초 FailingOver c
