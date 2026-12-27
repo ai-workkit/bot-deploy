@@ -443,7 +443,7 @@ for after, reason, name in sorted(rows):
 points = [("장애", 0.0), ("NotReady", first.get("NodeNotReady")), ("장애 조치 시작", first.get("FailingOver")),
           ("승격", promoted - fault), ("쓰기 재개", resumed - fault)]
 points = [(name, at) for name, at in points if at is not None]
-print("  구간:", ", ".join(f"{a}→{b} {y - x:.0f}초" for (a, x), (b, y) in zip(points, points[1:])))
+print("  구간:", ", ".join(f"{a}→{b} {round(y - x)}초" for (a, x), (b, y) in zip(points, points[1:])))
 
 with open(log_path, encoding="utf-8") as f:
     for line in f:
@@ -452,7 +452,7 @@ with open(log_path, encoding="utf-8") as f:
             continue
         entry = json.loads(line[start:])
         if entry.get("podName") == old and since_fault(entry["ts"]) >= 0:
-            print(f"  +{since_fault(entry['ts']):.0f}초 운영자의 상태 조회 실패: {entry['error']}")
+            print(f"  +{since_fault(entry['ts']):.0f}초 운영자의 상태 조회 실패: {entry['error'].strip()}")
 PY
 }
 
@@ -481,7 +481,7 @@ timeline_splits_promotion_time() {
 ]}
 JSON
   printf '[pod/o/manager] {"ts":"%s","msg":"Cannot extract Pod status","podName":"%s","error":"%s"}\n' \
-    "${at}:01:23.9Z" old-1 "Client.Timeout exceeded" "${at}:01:25Z" other-2 "다른 파드" >"$tmp/operator.log"
+    "${at}:01:23.9Z" old-1 "Client.Timeout exceeded\n" "${at}:01:25Z" other-2 "다른 파드" >"$tmp/operator.log"
   # 장애 시각 2026-01-01T00:00:00Z
   report_timeline 1767225600000 1767225705000 1767225715000 "$tmp/events" "$tmp/operator.log" old-1 >"$tmp/out" || return 1
   diff - "$tmp/out" <<'OUT'
@@ -490,6 +490,15 @@ JSON
   +84초 FailingOver c
   구간: 장애→NotReady 47초, NotReady→장애 조치 시작 37초, 장애 조치 시작→승격 21초, 승격→쓰기 재개 10초
   +84초 운영자의 상태 조회 실패: Client.Timeout exceeded
+OUT
+  # 주 파드 삭제는 NotReady가 없고, 장애 조치가 장애 시각보다 소수점 아래만큼 앞서 적힐 수 있음
+  echo '{"items": [{"reason": "FailingOver", "eventTime": "2025-12-31T23:59:59.600000Z",
+    "involvedObject": {"kind": "Cluster", "name": "c"}}]}' >"$tmp/events"
+  : >"$tmp/operator.log"
+  report_timeline 1767225600000 1767225615000 1767225620000 "$tmp/events" "$tmp/operator.log" old-1 >"$tmp/out" || return 1
+  diff - "$tmp/out" <<'OUT'
+  +0초 FailingOver c
+  구간: 장애→장애 조치 시작 0초, 장애 조치 시작→승격 15초, 승격→쓰기 재개 5초
 OUT
 }
 
