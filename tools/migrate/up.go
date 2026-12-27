@@ -238,6 +238,9 @@ func applyFile(ctx context.Context, conn *pgx.Conn, c config, f file, running sc
 		if _, err := tx.Exec(ctx, wrap(f)); err != nil {
 			return err
 		}
+		if err := checkTimeouts(ctx, tx); err != nil {
+			return err
+		}
 		after, err := readSchema(ctx, tx)
 		if err != nil {
 			return err
@@ -247,6 +250,21 @@ func applyFile(ctx context.Context, conn *pgx.Conn, c config, f file, running sc
 		}
 		return record(ctx, tx, c, f)
 	})
+}
+
+// checkTimeouts는 파일이 시간 상한을 바꿨는지 확인함. 이름을 이어 붙여 바꾸면 load의 검사를 지남.
+// 파일이 search_path를 바꿔 함수를 가릴 수 있어 스키마를 적음
+func checkTimeouts(ctx context.Context, tx pgx.Tx) error {
+	var lock, statement string
+	err := tx.QueryRow(ctx,
+		"SELECT pg_catalog.current_setting('lock_timeout'), pg_catalog.current_setting('statement_timeout')").Scan(&lock, &statement)
+	if err != nil {
+		return err
+	}
+	if lock != lockTimeout || statement != statementTimeout {
+		return fmt.Errorf("파일이 시간 상한을 바꿈: lock_timeout %s, statement_timeout %s", lock, statement)
+	}
+	return nil
 }
 
 // wrap은 파일을 DO 하나로 감쌈. 파일 안의 COMMIT을 서버가 거부하고 statement_timeout이 파일 전체에 걸림
@@ -294,6 +312,12 @@ func applyIndex(ctx context.Context, conn *pgx.Conn, c config, f file) error {
 				return err
 			}
 		}
+		// IF NOT EXISTS는 같은 이름이면 정의가 달라도 지나감
+		if name != "" && valid {
+			if err := sameIndex(ctx, conn, f); err != nil {
+				return err
+			}
+		}
 	}
 	// 확장 프로토콜은 문장을 하나만 받음
 	if res := conn.PgConn().ExecParams(ctx, f.sql, nil, nil, nil, nil).Read(); res.Err != nil {
@@ -323,6 +347,64 @@ SELECT format('%I.%I', n.nspname, c.relname), i.indisvalid
 		return "", false, nil
 	}
 	return name, valid, err
+}
+
+// sameIndex는 이미 있는 인덱스가 파일이 만들 인덱스와 같은지 확인함. 같은 이름의 빈 임시 표에
+// 파일의 문장으로 인덱스를 만들어 서버가 돌려주는 정의끼리 비교하고 롤백함
+func sameIndex(ctx context.Context, conn *pgx.Conn, f file) error {
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	var table, short string
+	err = tx.QueryRow(ctx, `
+SELECT format('%I.%I', n.nspname, c.relname), format('%I', c.relname)
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE c.oid = to_regclass($1)`, f.index.table).Scan(&table, &short)
+	if err != nil {
+		return err
+	}
+	have, err := indexDefinition(ctx, tx, table, f.index.name)
+	if err != nil {
+		return err
+	}
+	// 열 참조에 표 이름을 적은 문장도 돌도록 임시 표의 이름을 같게 둠
+	if _, err := tx.Exec(ctx, "CREATE TEMP TABLE "+short+" (LIKE "+table+")"); err != nil {
+		return err
+	}
+	_, body := header(f.sql)
+	m := createIndex.FindStringSubmatchIndex(body) // 2:3은 인덱스 이름, 5는 표 이름의 끝
+	create := "CREATE INDEX "
+	if strings.Contains(strings.ToUpper(body[:m[2]]), "UNIQUE") {
+		create = "CREATE UNIQUE INDEX "
+	}
+	probe := create + f.index.name + " ON pg_temp." + short + body[m[5]:]
+	// 문장이 둘 이상이면 서버가 거부하도록 확장 프로토콜로 보냄
+	if res := conn.PgConn().ExecParams(ctx, probe, nil, nil, nil, nil).Read(); res.Err != nil {
+		return fmt.Errorf("인덱스 정의를 대조하지 못함: %w", res.Err)
+	}
+	want, err := indexDefinition(ctx, tx, "pg_temp."+short, f.index.name)
+	if err != nil {
+		return err
+	}
+	// 정의에는 식과 조건의 상수가 들어가 출력하지 않음
+	if have != want {
+		return fmt.Errorf("%s의 인덱스 %s가 파일의 정의와 다름", table, f.index.name)
+	}
+	return nil
+}
+
+// indexDefinition은 인덱스의 고유 여부와 USING부터의 정의. 인덱스 이름과 표 이름은 빠짐
+func indexDefinition(ctx context.Context, tx pgx.Tx, table, name string) (definition string, err error) {
+	err = tx.QueryRow(ctx, `
+SELECT i.indisunique::text || substr(pg_get_indexdef(i.indexrelid), strpos(pg_get_indexdef(i.indexrelid), ' USING '))
+  FROM pg_index i
+  JOIN pg_class c ON c.oid = i.indexrelid
+ WHERE i.indrelid = to_regclass($1) AND c.relname = $2`, table, name).Scan(&definition)
+	return definition, err
 }
 
 // grant는 서비스 역할의 권한을 정해 둔 상태로 맞춤. 파일을 적용하지 않은 실행에서도 돎

@@ -205,7 +205,7 @@ go_db_tests() {
     install -m 0600 /tls/tls.key /tmp/tls.key
     initdb -D /tmp/pg -U postgres --auth-local=trust --auth-host=scram-sha-256 >/dev/null
     echo "hostssl all all all scram-sha-256" >>/tmp/pg/pg_hba.conf
-    exec postgres -D /tmp/pg -c ssl=on -c ssl_cert_file=/tls/tls.crt -c ssl_key_file=/tmp/tls.key -c listen_addresses="*" -c unix_socket_directories=/tmp' || return 1
+    exec postgres -D /tmp/pg -c ssl=on -c ssl_cert_file=/tls/tls.crt -c ssl_key_file=/tmp/tls.key -c autovacuum_naptime=1s -c listen_addresses="*" -c unix_socket_directories=/tmp' || return 1
   wait_until 60 "Postgres 시작" db_ready || { docker logs "$db_container"; return 1; }
   # 운영의 마이그레이션 역할처럼 superuser가 아님
   openssl rand -hex 16 | tr -d '\n' >"$tmp/db-password"

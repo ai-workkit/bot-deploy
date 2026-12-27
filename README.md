@@ -257,6 +257,7 @@ PG_INIT=allow compose/deploy.sh env/company.env env/company.private.env     # PG
 
 서비스 이미지의 `/migrations/NNNN_이름.sql`을 배포 전에 적용한다. Helm은 `pre-install,pre-upgrade` Job, Compose는 `compose/deploy.sh`가 실행한다. 실패하면 새 서비스를 시작하지 않고 돌던 서비스는 이전 스키마로 계속 돈다. 파일 규약과 서비스를 더하는 방법은 [계약 문서](docs/design/tasks/dp-migrate.md)에 있다.
 
+- 이미 있는 인덱스의 정의가 파일과 다르거나 파일이 실행 중에 시간 상한을 바꾸면 실패한다
 - 표 잠금을 5초 넘게 기다리거나 파일 하나가 30초를 넘으면 실패한다. 다시 실행하면 이어서 적용한다
 - 열이나 표를 없애는 변경은 두 배포로 나눈다. 앞 배포에서 쓰지 않게 만들고 다음 배포에서 `-- bot-migrate: contract after=<번호>`를 적은 파일로 지운다
 - 한 번 적용한 파일을 고치면 실패한다. 새 번호로 고친다
