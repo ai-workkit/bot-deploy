@@ -199,6 +199,8 @@
 - 백업 시각은 UTC 17~20시에 클러스터마다 한 시간씩. 매일 차등, 6일 넘게 전체 백업이 없으면 전체. 놓치면 컨테이너가 뜬 뒤 바로 받음. 백업이 끝날 때마다 그 저장소를 `verify`
 - `pgbackrest check`는 시작할 때와 하루 한 번. 실패하면 경보를 남기고 1분마다 다시 확인
 - 원격 저장소로는 `backup-relay`(HAProxy)만 나감. 저장소의 인증서를 시스템 CA와 플랫폼 CA로 검증. Postgres에서 중계기까지는 호스트 안 `internal` 네트워크의 평문이고, 내용은 `aes-256-cbc`로 암호화된 뒤임
+- 두 HAProxy(`backup-relay`, `postgres-peer`)는 64M 안에서 뜨도록 `maxconn 128`, `nbthread 2`를 둠. 값이 없으면 접속 수를 파일 수 한도로, 스레드 수를 CPU 수로 정함. 네 클러스터의 아카이브·백업·확인이 겹쳐도 중계기의 접속은 64 안쪽. `tests/compose.sh`가 `maxconn` 64~128, `nbthread` 1~2를 확인
+  - `maxconn`이 막는 것은 HAProxy가 잡는 메모리. 커널 소켓 버퍼도 컨테이너 상한에 들어가며, 받는 쪽이 멈춘 내려받기는 접속마다 약 5MB까지 씀
 - `archive-push-queue-max`를 두지 않음. 원격 저장소가 오래 멈추면 WAL 볼륨이 차고 결국 쓰기가 멈추지만, WAL을 버리면 그 시점부터 복구할 수 없음. 아카이브 나이 경보(5분)로 먼저 알림
 - 로컬은 `POSTGRES_BACKUP_ENDPOINT_URL=none`으로 저장소 1만 씀. 같은 기기에 원격지를 흉내 내도 지키는 것이 없음. 사내 값이 `none`이면 `tests/compose.sh check`가 거부
 - 백업 컨테이너도 아래 조건을 스스로 보고 로그(`경보 <클러스터>: <문구>`)와 unhealthy 상태로 남김. 담당자에게 알리는 것은 [Prometheus와 Alertmanager](#모니터링과-경보)

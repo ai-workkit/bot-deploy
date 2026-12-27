@@ -150,17 +150,42 @@ def mount_key(source):
     return re.sub(rf"^({data_root}/(?:data|wal)/[a-z]+-pg)-[0-9]{{2}}\Z", r"\1", source)
 
 
+def config_bytes(name):
+    c = configs[name]
+    if "file" in c:
+        with open(c["file"], "rb") as f:
+            return f.read()
+    return c["content"].replace("$$", "$").encode()
+
+
+# global 절의 지시어 값. .if 안의 줄은 조건에 따라 빠지므로 세지 않음
+def haproxy_global(text, key):
+    section, depth, values = None, 0, []
+    for line in text.splitlines():
+        words = line.split("#")[0].split()
+        if not words:
+            continue
+        if words[0].startswith(".if"):
+            depth += 1
+        elif words[0] == ".endif":
+            depth -= 1
+        elif words[0] in ("global", "defaults", "listen", "frontend", "backend", "resolvers"):
+            section = words[0]
+        elif section == "global" and depth == 0 and words[0] == key:
+            values.append(" ".join(words[1:]))
+    return values
+
+
+# HAProxy는 값이 없으면 호스트의 파일 수 한도와 CPU 수를 따라 메모리를 잡음(상한 64M).
+# maxconn의 하한은 네 클러스터의 pgBackRest가 겹쳐 여는 접속 수
+haproxy_bounds = {"maxconn": (64, 128), "nbthread": (1, 2)}
+
+
 # 설정 이름순으로 <이름>\0<내용>\0을 이은 SHA-256의 앞 12자리
 def config_hash(names):
     h = hashlib.sha256()
     for name in sorted(names):
-        c = configs[name]
-        if "file" in c:
-            with open(c["file"], "rb") as f:
-                content = f.read()
-        else:
-            content = c["content"].replace("$$", "$").encode()
-        h.update(name.encode() + b"\0" + content + b"\0")
+        h.update(name.encode() + b"\0" + config_bytes(name) + b"\0")
     return h.hexdigest()[:12]
 
 
@@ -291,6 +316,15 @@ for name, s in services.items():
     if sources and (len(set(sources.values())) < len(pg_dirs) or any(pg_use[v] > 1 for v in sources.values())):
         bad("데이터·WAL 볼륨이 나뉘지 않음")
 
+    if (s.get("image") or "").startswith("docker.io/library/haproxy:"):
+        mounted = [c["source"] for c in s.get("configs") or []
+                   if c.get("target") == "/usr/local/etc/haproxy/haproxy.cfg"]
+        text = config_bytes(mounted[0]).decode() if mounted else ""
+        for key, (low, high) in haproxy_bounds.items():
+            values = haproxy_global(text, key)
+            if not values or not all(v.isdigit() and low <= int(v) <= high for v in values):
+                bad(f"haproxy.cfg의 global {key} 값이 {low}~{high} 밖: {', '.join(values) or '없음'}")
+
     if s.get("configs"):
         want = config_hash(c["source"] for c in s["configs"])
         if (s.get("labels") or {}).get("bot-platform.config") != want:
@@ -391,6 +425,66 @@ rejects_replication_port_on_any_address() {
   diff <(printf 'postgres-peer: 외부에 열린 포트: %s\n' 0.0.0.0 0.0.0.0 0.0.0.0 0.0.0.0) "$tmp/err"
 }
 
+# haproxy_rejects <설정의 sed 식> <지시어> <범위> <검사가 보는 값>: 두 HAProxy의 설정을 고쳐 라벨까지 맞춘 뒤 규칙을 돌림
+haproxy_rejects() {
+  render "${company_args[@]}" --env-file "$pair_env" "${pair[@]}" >"$tmp/haproxy.json" || return 2
+  local name
+  : >"$tmp/want"
+  for name in backup-relay postgres-peer; do
+    sed "$1" "compose/postgres/${name#postgres-}.cfg" >"$tmp/$name.cfg" || return 2
+    ! cmp -s "compose/postgres/${name#postgres-}.cfg" "$tmp/$name.cfg" || { echo "$name: 고친 것이 없음"; return 2; }
+    python3 - "$tmp/haproxy.json" "$name" "$tmp/$name.cfg" <<'PY' || return 2
+import hashlib, json, sys
+path, name, cfg = sys.argv[1:]
+with open(path, encoding="utf-8") as f:
+    p = json.load(f)
+with open(cfg, encoding="utf-8") as f:
+    text = f.read()
+s = p["services"][name]
+h = hashlib.sha256()
+for source in sorted(c["source"] for c in s["configs"]):
+    c = p["configs"][source]
+    if c.get("file", "").endswith(".cfg"):
+        c = p["configs"][source] = {"name": c["name"], "content": text.replace("$", "$$")}
+    if "file" in c:
+        with open(c["file"], "rb") as f:
+            content = f.read()
+    else:
+        content = c["content"].replace("$$", "$").encode()
+    h.update(source.encode() + b"\0" + content + b"\0")
+s["labels"]["bot-platform.config"] = h.hexdigest()[:12]
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(p, f)
+PY
+    echo "$name: haproxy.cfg의 global $2 값이 $3 밖: $4" >>"$tmp/want"
+  done
+  if rules "$tmp/haproxy.json" 2>"$tmp/err"; then echo "통과함: $1"; return 1; fi
+  diff <(LC_ALL=C sort "$tmp/want") <(LC_ALL=C sort "$tmp/err")
+}
+rejects_haproxy_without_maxconn() {
+  haproxy_rejects '/^  maxconn /d' maxconn 64~128 없음 &&
+    haproxy_rejects 's/^  maxconn .*/.if false\
+&\
+.endif/' maxconn 64~128 없음 &&
+    haproxy_rejects '/^  maxconn /{h;d;}
+/^defaults/{p;g;}' maxconn 64~128 없음
+}
+rejects_haproxy_maxconn_out_of_range() {
+  haproxy_rejects 's/^  maxconn .*/  maxconn 63/' maxconn 64~128 63 &&
+    haproxy_rejects 's/^  maxconn .*/  maxconn 129/' maxconn 64~128 129
+}
+rejects_haproxy_unbounded_threads() {
+  haproxy_rejects '/^  nbthread /d' nbthread 1~2 없음 &&
+    haproxy_rejects 's/^  nbthread .*/  nbthread 64/' nbthread 1~2 64
+}
+
+# 설정을 붙이지 않은 HAProxy
+rejects_haproxy_without_config() {
+  local image
+  image=$(yq '.composeImages[] | select(.name == "haproxy") | .repository + ":" + .tag + "@" + .digest' versions.yaml)
+  rejects "services: {temporal-ui: {image: '$image'}}" "temporal-ui: haproxy.cfg의 global maxconn 값이 64~128 밖: 없음
+temporal-ui: haproxy.cfg의 global nbthread 값이 1~2 밖: 없음"
+}
 rejects_missing_healthcheck() { ui 'healthcheck: !reset null' '헬스체크 없음'; }
 rejects_disabled_healthcheck() {
   ui 'healthcheck: {disable: true}' '헬스체크 없음' &&
@@ -877,6 +971,7 @@ check_command() {
 
 ran=0 failed=0
 for t in rules_pass_local rules_pass_company rules_pass_pair rejects_replication_port_on_any_address \
+  rejects_haproxy_without_maxconn rejects_haproxy_maxconn_out_of_range rejects_haproxy_unbounded_threads rejects_haproxy_without_config \
   rejects_missing_healthcheck rejects_disabled_healthcheck rejects_noop_healthcheck \
   rejects_port_on_other_service rejects_profiled_port rejects_proxy_port_without_host_ip \
   rejects_proxy_port_on_any_address rejects_proxy_port_on_public_address \

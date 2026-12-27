@@ -56,6 +56,9 @@ dc() {
   local p=$1 files=(-f compose/compose.yaml)
   shift
   case $p in a | b) files+=(-f compose/postgres/pair.yaml) ;; esac
+  # HAProxy 중계기는 파일 수 한도가 큰 호스트와 같은 조건으로 돌림
+  files+=(-f "$work/nofile.yaml")
+  case $p in a | b) files+=(-f "$work/nofile-pair.yaml") ;; esac
   if [ -n "${SLICE:-}" ]; then files+=(-f "$SLICE"); fi
   env -i PATH="$PATH" HOME="$HOME" ${DOCKER_HOST:+DOCKER_HOST="$DOCKER_HOST"} docker compose -p "$id-$p" \
     --env-file env/local.env --env-file "$work/common.env" --env-file "$work/$p.env" "${files[@]}" "$@"
@@ -122,6 +125,8 @@ setup() {
     -s3.cert.file=/conf/tls.crt -s3.key.file=/conf/tls.key >/dev/null || return 1
   until_ok 60 make_bucket || { docker logs --tail 30 "$id-s3"; fail "버킷을 만들지 못함"; return; }
 
+  echo 'services: {backup-relay: {ulimits: {nofile: 1048576}}}' >"$work/nofile.yaml"
+  echo 'services: {postgres-peer: {ulimits: {nofile: 1048576}}}' >"$work/nofile-pair.yaml"
   cat >"$work/common.env" <<ENV
 BOT_SECRETS_DIR=$work/secrets
 PG_INIT=deny
@@ -314,6 +319,21 @@ verify_detects_corruption() {
 }
 
 # ---------------------------------------------------------------- 서버 2대
+
+# 파일 수 한도 1048576에서 두 중계기가 64M 안에서 떠 있고, 앞의 백업과 복제를 거치며 다시 시작하지 않았는지
+relays_fit_memory_with_large_nofile() {
+  local p service cid state
+  for p in a b; do
+    for service in backup-relay postgres-peer; do
+      cid=$(dc "$p" ps -q "$service")
+      [ -n "$cid" ] || fail "$p $service: 컨테이너 없음" || return 1
+      state=$(docker inspect -f '{{.HostConfig.Memory}} {{.RestartCount}} {{.State.Health.Status}}' "$cid")
+      [ "$state" = '67108864 0 healthy' ] || fail "$p $service: 메모리 상한, 재시작 횟수, 상태가 $state" || return 1
+      docker exec "$cid" grep -Eq '^Max open files +1048576 +1048576 ' /proc/1/limits ||
+        fail "$p $service: 파일 수 한도가 1048576이 아님" || return 1
+    done
+  done
+}
 
 sync_without_standby_is_refused() { refused '스트리밍 중인 대기가 없음' ops a sync-on; }
 
@@ -608,6 +628,7 @@ for t in setup empty_volume_is_refused storage_certificate_is_verified local_val
   second_backup_is_differential repo_is_encrypted archives_within_archive_timeout audits_ddl serves_verified_tls \
   verify_detects_corruption check_failure_is_reported \
   sync_without_standby_is_refused only_peer_can_reach_replication_port standby_streams standby_accepts_exporter \
+  relays_fit_memory_with_large_nofile \
   missing_sync_standby_is_alerted writes_stop_without_standby promote_needs_isolation \
   promotion_keeps_acked_commits pgbouncer_writes_to_new_primary new_primary_backs_up \
   app_starts_after_promotion old_primary_returns_as_standby \
