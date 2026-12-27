@@ -158,16 +158,29 @@ seaweedfs_config() {
     ] | map(select(.credentials[0].accessKey != ""))}'
 }
 
+# PgBouncer의 userlist.txt와 OpenSearch 헬스체크의 curl 설정이 큰따옴표 안에 그대로 넣는 비밀번호
+# *-db는 PgBouncer를 거치는 서비스 역할(docs/design/roles.md)
+goes_into_quotes() {
+  case $1 in
+    *-db | opensearch-admin) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # .env의 값을 $work/<Secret>/<키> 파일로 만듦. 빠진 키가 하나라도 있으면 아무것도 내보내지 않음
 stage() {
-  local secret key var derive by missing=() ak sk backup_ak="" backup_sk=""
+  local secret key var derive by missing=() quoted=() ak sk backup_ak="" backup_sk=""
   load_env
   while IFS='|' read -r secret key var derive by; do
     [ -n "$var" ] || continue
     lookup "$var"
     [ -n "$found" ] || missing+=("$var")
+    if goes_into_quotes "$secret"; then
+      case $found in *[\"\\]*) quoted+=("$var") ;; esac
+    fi
   done <<<"$entries"
   [ ${#missing[@]} -eq 0 ] || die "$env_file에 없거나 빈 키: ${missing[*]}"
+  [ ${#quoted[@]} -eq 0 ] || die "$env_file에서 큰따옴표나 역슬래시가 든 값(인증 설정이 깨짐): ${quoted[*]}"
 
   while IFS='|' read -r secret key var derive by; do
     mkdir -p "$work/$secret"
@@ -224,7 +237,7 @@ write_files() {
 }
 
 check_files() {
-  local secret key var derive by file dir bad=0 count=0
+  local secret key var derive by file dir rc bad=0 count=0
   require_ignored
   # 빈 줄은 $out 자체
   while IFS= read -r secret; do
@@ -246,6 +259,21 @@ check_files() {
     elif [ ! -s "$file" ]; then
       echo "secrets.sh: 빈 파일: $file" >&2
       bad=1
+    elif goes_into_quotes "$secret"; then
+      rc=0
+      grep -q '["\]' "$file" || rc=$?
+      # 1은 없음. 그 밖은 파일을 읽지 못한 것
+      case $rc in
+        0)
+          echo "secrets.sh: 큰따옴표나 역슬래시가 든 값(인증 설정이 깨짐): $file" >&2
+          bad=1
+          ;;
+        1) ;;
+        *)
+          echo "secrets.sh: 읽지 못해 값의 문자를 확인하지 못함: $file" >&2
+          bad=1
+          ;;
+      esac
     fi
   done <<<"$entries"
   [ "$bad" -eq 0 ] || exit 1
