@@ -28,6 +28,7 @@
 - Temporal frontend는 인증서의 CN(첫 접속 이름)으로 역할을 정함([권한](temporal.md#권한)). 첫 접속 이름을 바꾸면 서버의 주체 표에 없는 이름이 되어 모든 요청이 거부됨
 - SAN: 접속 이름마다 `<이름>`, `<이름>.<네임스페이스>`, `.svc`, `.svc.cluster.local`
 - 키: ECDSA P-256. 갱신 때마다 새 키
+- Secret에는 `cnpg.io/reload` 라벨. CNPG는 이 라벨이 있는 Secret의 변경만 다시 읽음
 - 유효 90일, 만료 30일 전 갱신
 
 - 웹훅 도메인의 `edge-tls`는 이 목록 밖. 도메인이 대상마다 달라 `templates/ingress/ingress.yaml`과 `compose/proxy/cert.sh`가 만듦([웹훅 인바운드](ingress.md#인증서))

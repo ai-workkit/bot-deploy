@@ -95,6 +95,29 @@ lifetime_is_90_days_and_renews_before_alert() {
   done
 }
 
+# docs/design/tls.md 「인증서」의 용도 열. 차트의 값과 따로 적어 어느 한쪽만 바뀌면 실패
+usages_match_design() {
+  local both='client auth,server auth' client='client auth' server='server auth'
+  diff <(printf '%s\n' \
+    "temporal-internode-tls $both" "temporal-frontend-tls $both" \
+    "temporal-web-tls $client" "temporal-worker-tls $client" "bot-dispatcher-tls $client" "bot-worker-tls $client" \
+    "runtime-pg-server-tls $server" "ontology-pg-server-tls $server" "temporal-pg-server-tls $server" \
+    "langfuse-pg-server-tls $server" "pgbouncer-tls $server" | sort) \
+    <(yq -N 'select(.kind == "Certificate" and .spec.isCA != true) | .metadata.name + " " + (.spec.usages | sort | join(","))' \
+      "$tmp/local.yaml" | sort)
+}
+
+# 갱신 때 새 키를 만들고, CNPG가 갱신된 Secret을 다시 읽게 하는 라벨을 붙임. 전용 CA는 tests/temporal-mtls.sh가 봄
+certificates_rotate_keys_and_reload() {
+  local name
+  for name in $(cert_names local); do
+    [ "$(cert local "$name" '.spec.privateKey.rotationPolicy')" = Always ] ||
+      fail "$name rotationPolicy가 Always가 아님" || return 1
+    [ "$(cert local "$name" '.spec.secretTemplate.labels | has("cnpg.io/reload")')" = true ] ||
+      fail "$name cnpg.io/reload 라벨이 없음" || return 1
+  done
+}
+
 # 구성요소가 읽는 Secret 이름과 접속 이름이 인증서에 있는지
 certificates_match_consumers() {
   local path secret server
@@ -167,6 +190,26 @@ compose_check_rejects_broken_files() {
   check_rejects "$tmp/broken" "runtime-pg-server-tls: 키와 인증서가 짝이 아님" || return 1
   cp "$tmp/enough/ca.crt" "$tmp/broken/ca.crt"
   check_rejects "$tmp/broken" "temporal-web-tls: ca.crt가 현재 CA와 다름"
+}
+
+# wrong_usage_rejected <이름> <잘못 발급할 용도> <빠지는 용도>: 같은 CA로 그 인증서만 다른 용도로 다시 발급하면 check가 그것만 거부
+wrong_usage_rejected() {
+  local name=$1 root=$tmp/usage-$1
+  certs_with_values "$root" ".tls.certificates.\"$name\".usages = [\"$2\"]" &&
+    cp -R "$tmp/compose" "$root/out" && rm -r "${root:?}/out/$name" &&
+    "$root/$certs" issue "$root/out" >/dev/null || return 1
+  if "$certs" check "$root/out" >"$root/check" 2>&1; then
+    fail "$name: $2 인증서가 검사를 통과함" || return 1
+  fi
+  diff <(echo "$name: 만료됐거나 $((14 * 86400))초 안에 만료, 또는 CA·용도($3) 불일치") "$root/check"
+}
+
+# 두 용도를 가진 인증서는 어느 하나만 빠져도 거부
+compose_check_rejects_wrong_usage() {
+  wrong_usage_rejected temporal-web-tls "server auth" "client auth" &&
+    wrong_usage_rejected runtime-pg-server-tls "client auth" "server auth" &&
+    wrong_usage_rejected temporal-frontend-tls "server auth" "client auth" &&
+    wrong_usage_rejected temporal-internode-tls "client auth" "server auth"
 }
 
 compose_issue_replaces_only_failing() {
@@ -476,9 +519,10 @@ run() {
 }
 
 for t in renders_same_certificates issuer_follows_values lifetime_is_90_days_and_renews_before_alert \
+  usages_match_design certificates_rotate_keys_and_reload \
   certificates_match_consumers schema_rejects_bad_certificate compose_names_and_sans_match_chart \
   compose_keys_are_private compose_check_rejects_san_mismatch compose_check_rejects_expiring_and_expired \
-  compose_check_rejects_broken_files compose_issue_replaces_only_failing compose_failed_issue_keeps_files \
+  compose_check_rejects_broken_files compose_check_rejects_wrong_usage compose_issue_replaces_only_failing compose_failed_issue_keeps_files \
   compose_uses_given_ca compose_internode_has_its_own_ca compose_failed_ca_change_keeps_files compose_unreadable_certificate_list_fails; do
   run "$t" "$t"
 done
