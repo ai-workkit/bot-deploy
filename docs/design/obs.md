@@ -128,7 +128,7 @@ tests/obs-collector.sh   # Collector 컨테이너 하나로 자리마다 가려�
 tests/obs-live.sh   # Compose로 실제 기동. 메모리 6GiB쯤 필요. CI의 obs 작업이 돌림
 ```
 
-`tests/obs-live.sh`는 bot-record의 예제 실행을 보내 대시보드 질의에 나오는지 보고, Langfuse, Collector, Postgres, Valkey, ClickHouse, SeaweedFS를 하나씩 멈춘 동안 받은 trace가 도착하는지, 가림을 뺀 Collector, link만 버리지 않는 Collector, `transform` 문장을 한 묶음으로 합친 Collector에서 일일 작업이 알림을 보내는지, Langfuse의 응답 코드마다 다시 보내거나 버리는지 본다. 알림은 `hooks.slack.com` 이름의 시험용 서버가 `egress-obs`를 거쳐 받는다.
+`tests/obs-live.sh`는 bot-record의 예제 실행을 보내 대시보드 위젯마다 0보다 큰 값이 있는지 보고(예제에 오류와 모델 단가가 없어 「봇별 오류 수」와 「모델별 비용(USD)」은 비어도 됨), Langfuse, Collector, Postgres, Valkey, ClickHouse, SeaweedFS를 하나씩 멈춘 동안 받은 trace가 도착하는지, 가림을 뺀 Collector, link만 버리지 않는 Collector, `transform` 문장을 한 묶음으로 합친 Collector에서 일일 작업이 알림을 보내는지, Langfuse의 응답 코드마다 다시 보내거나 버리는지 본다. 알림은 `hooks.slack.com` 이름의 시험용 서버가 `egress-obs`를 거쳐 받는다.
 
 쿠버네티스는 `tests/obs.sh`가 렌더링한 NetworkPolicy로 Collector와 일일 작업의 경로가 열려 있는지 계산하고, `tests/egress-components.sh`가 kind에 설치해 일일 작업이 통과하는지 본다.
 

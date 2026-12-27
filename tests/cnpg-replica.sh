@@ -188,7 +188,10 @@ def standby_runs_postgres_only():
     same(sorted(pods - allowed), [], "대기 데이터센터에 있으면 안 되는 구성요소")
     for key in KEYS:
         same(f"Cluster/{key}-pg" in docs, True, key)
+    # 대기에는 Langfuse가 없어 그 설정도 두지 않음
+    same("ConfigMap/bot-platform-langfuse-env" in docs, False, "대기 데이터센터의 langfuse-env")
     promoted = render("company", site("remote", "remote", isolated="main"))
+    same("ConfigMap/bot-platform-langfuse-env" in promoted, True, "승격한 뒤의 langfuse-env")
     for name in ("temporal-frontend", "obs-daily"):
         same(f"Deployment/bot-platform-{name}" in promoted, True, f"승격한 뒤의 {name}")
 

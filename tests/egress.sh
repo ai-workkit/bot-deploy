@@ -19,6 +19,9 @@ company=(-f values-company.yaml -f tests/fixtures/values/company-site.yaml)
 # 어느 목록에도 없는 호스트
 stranger=not-allowed.example.com
 marker=egress-test-target
+# 렌더링만 하는 검사의 자리표시 값
+fake_digest=$(printf '0%.0s' {1..64})
+standby_replica='{"self":"remote","peer":"main","primary":"main","peerStore":{"endpointURL":"https://main.example.com:9443","bucket":"main-backup","endpointCIDRs":["10.1.0.5/32"],"endpointCASecret":"peer-ca","credentialsSecret":"peer-s3"}}'
 
 mode=${1:-all}
 case $mode in
@@ -200,6 +203,81 @@ sys.exit(1 if errors else 0)
 PY
 }
 
+# 기본 거부와 DNS, 바깥으로 여는 공용 정책을 뺀 자기 정책이 파드마다 있어야 함. 없으면 그 파드는 갈 곳과 올 곳이 모두 막힘
+# every_pod_has_policy <helm template 인자>...
+every_pod_has_policy() {
+  render "$@" >"$tmp/render.yaml" || return 1
+  yq -o=json -I0 '.' "$tmp/render.yaml" >"$tmp/render.json" || return 1
+  PYTHONUTF8=1 python3 - "$tmp/render.json" "$ns" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as f:
+    docs = [d for d in map(json.loads, f) if d]
+release = sys.argv[2]
+shared = {"default-deny", "allow-dns", "egress-proxy-external", "postgres-backup-external"}
+
+
+def space(d):
+    return d["metadata"].get("namespace") or release
+
+
+# 운영자가 만드는 파드는 운영자가 붙이는 라벨로 봄. 풀의 파드에는 cnpg.io/cluster도 있지만 풀의 정책이 따로 있어야 함
+def operated(kind, name):
+    return {
+        "Cluster": {"cnpg.io/cluster": name},
+        "Pooler": {"cnpg.io/poolerName": name},
+        "ClickHouseCluster": {"app": f"{name}-clickhouse", "clickhouse.com/role": "clickhouse-server"},
+        "KeeperCluster": {"app": f"{name}-keeper", "clickhouse.com/role": "clickhouse-keeper"},
+    }.get(kind)
+
+
+def labels_of(d):
+    kind, name = d["kind"], d["metadata"]["name"]
+    if kind == "Pod":
+        return d["metadata"].get("labels") or {}
+    if kind in ("Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job"):
+        labels = d["spec"]["template"]["metadata"].get("labels") or {}
+        # API 서버가 Job 파드에 붙이는 라벨
+        return {**labels, "batch.kubernetes.io/job-name": name} if kind == "Job" else labels
+    if kind == "CronJob":
+        return d["spec"]["jobTemplate"]["spec"]["template"]["metadata"].get("labels") or {}
+    return operated(kind, name)
+
+
+def matches(selector, labels):
+    # 빈 selector는 모든 파드를 고르므로 자기 정책이 아님
+    if not selector:
+        return False
+    for key, value in (selector.get("matchLabels") or {}).items():
+        if labels.get(key) != value:
+            return False
+    for e in selector.get("matchExpressions") or []:
+        has, value = e["key"] in labels, labels.get(e["key"])
+        ok = {"In": has and value in e.get("values", []), "NotIn": value not in e.get("values", []),
+              "Exists": has, "DoesNotExist": not has}[e["operator"]]
+        if not ok:
+            return False
+    return True
+
+
+own = [d for d in docs if d["kind"] == "NetworkPolicy" and d["metadata"]["name"] not in shared]
+pods, errors = 0, []
+for d in docs:
+    labels = labels_of(d)
+    if labels is None:
+        continue
+    pods += 1
+    if not any(space(p) == space(d) and matches(p["spec"]["podSelector"], labels) for p in own):
+        errors.append(f"{d['kind']}/{d['metadata']['name']}: 자기 NetworkPolicy가 없음: {labels}")
+if not pods:
+    errors.append("렌더링에 파드가 없음")
+
+print("\n".join(errors))
+sys.exit(1 if errors else 0)
+PY
+}
+
 static_tests() {
   local t
   for t in allow_lists_match every_allowed_host_has_reason worker_and_guard_lists_are_disjoint \
@@ -210,6 +288,18 @@ static_tests() {
   run policies_local policies -f values-local.yaml
   run policies_company policies "${company[@]}"
   run policies_first_install policies "${company[@]}" --set tags.data=false
+  run every_pod_has_policy_local every_pod_has_policy -f values-local.yaml
+  run every_pod_has_policy_company every_pod_has_policy "${company[@]}"
+  run every_pod_has_policy_standby every_pod_has_policy "${company[@]}" \
+    --set-json 'workloads={"enabled":false}' --set-json "postgres.replica=$standby_replica"
+  # 값을 줘야 생기는 파드
+  run every_pod_has_policy_restore_check every_pod_has_policy -f values-local.yaml \
+    --set-string "postgres.restoreCheck.image.tag=test@sha256:$fake_digest"
+  # 서비스 차트가 아직 없어 값 스키마 밖의 예시 서비스를 줌
+  local image="{\"repository\":\"registry.example.com/x\",\"tag\":\"v1@sha256:$fake_digest\"}"
+  run every_pod_has_policy_migrate every_pod_has_policy -f values-local.yaml --skip-schema-validation \
+    --set-json "migrate.image=$image" --set-json 'migrate.services={"example":{"database":"runtime"}}' \
+    --set-json "example={\"image\":$image}"
   run direct_excludes_private_local direct_excludes_private -f values-local.yaml
   run direct_excludes_private_company direct_excludes_private "${company[@]}"
 }

@@ -32,6 +32,7 @@ echo "helm $*" >>"$CALLS"
 case "$*" in
   "upgrade bot-platform "*) [ "$FAULT" != data-timeout ] || { echo "Error: context deadline exceeded" >&2; exit 1; } ;;
   "install bot-platform "*) [ "$FAULT" != operators-timeout ] ;;
+  "upgrade --install cert-manager "*) [ "$FAULT" != cert-manager-install ] ;;
 esac
 FAKE
 
@@ -67,6 +68,9 @@ case "$*" in
     ;;
   "wait clusters.postgresql.cnpg.io "*) ! fault cluster-not-ready ;;
   "wait certificate "*) ! fault certificates-not-ready ;;
+  "apply -f compose/tls/clusterissuer-local.yaml") ! fault clusterissuer-rejected ;;
+  "create secret generic "*) ! fault secret-not-built ;;
+  "--context "*" apply --server-side "*) ! fault secrets-not-applied ;;
   "wait databaseroles.postgresql.cnpg.io "*) ! fault role-not-applied ;;
   "wait job -l app.kubernetes.io/name=temporal "*) ! fault temporal-schema ;;
   "wait clickhousecluster,"*) ! fault clickhouse-not-ready ;;
@@ -132,6 +136,8 @@ fails_at() {
 
 stops_when_cluster_is_not_created() { fails_at cluster_is_created 1 no-cluster; }
 stops_when_images_are_not_loaded() { fails_at images_are_loaded 2 preload; }
+stops_when_cert_manager_fails() { fails_at cert_manager_is_installed 3 cert-manager-install clusterissuer-rejected; }
+stops_when_secrets_fail() { fails_at secrets_are_created 5 secret-not-built secrets-not-applied; }
 stops_when_operators_time_out() { fails_at operators_are_installed 4 operators-timeout certificates-not-ready; }
 stops_when_data_install_times_out() { fails_at data_is_installed 6 data-timeout; }
 fails_when_postgres_is_not_ready() {
@@ -150,7 +156,7 @@ fails_when_example_run_is_lost() {
 
 ran=0 failed=0
 for t in passes_when_everything_is_ready stops_when_cluster_is_not_created stops_when_images_are_not_loaded \
-  stops_when_operators_time_out stops_when_data_install_times_out fails_when_postgres_is_not_ready \
+  stops_when_cert_manager_fails stops_when_operators_time_out stops_when_secrets_fail stops_when_data_install_times_out fails_when_postgres_is_not_ready \
   fails_when_temporal_is_not_ready fails_when_workload_is_not_ready fails_when_node_pulls_image \
   fails_when_example_run_is_lost; do
   ran=$((ran + 1))
