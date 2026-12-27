@@ -56,6 +56,7 @@ dc() {
   local p=$1 files=(-f compose/compose.yaml)
   shift
   case $p in a | b) files+=(-f compose/postgres/pair.yaml) ;; esac
+  if [ -n "${SLICE:-}" ]; then files+=(-f "$SLICE"); fi
   env -i PATH="$PATH" HOME="$HOME" ${DOCKER_HOST:+DOCKER_HOST="$DOCKER_HOST"} docker compose -p "$id-$p" \
     --env-file env/local.env --env-file "$work/common.env" --env-file "$work/$p.env" "${files[@]}" "$@"
 }
@@ -441,6 +442,52 @@ new_primary_backs_up() {
 }
 repo1_has_backup() { says 'repo1: backup' ops "$1" status; }
 
+# run_as <서버> <명령>: 런북의 dc를 그 서버의 것으로 두고 실행
+run_as() {
+  (
+    eval "$(declare -f dc | sed '1s/^dc /server_dc /')"
+    on=$1
+    dc() { server_dc "$on" "$@"; }
+    eval "$2"
+  )
+}
+backup_health() { docker inspect -f '{{.State.Health.Status}}' "$(dc "$1" ps -q runtime-pg-backup)"; }
+backup_unhealthy() { [ "$(backup_health "$1")" = unhealthy ]; }
+
+# 승격하고 2분쯤 지나면 백업 컨테이너가 unhealthy. 그때 런북 3단계의 명령이 성공해야 함
+# 전체 서비스를 올리지는 않음. 실행은 Postgres와 PgBouncer만 남기고, 명령이 고르는 서비스는 전체 구성과 대조함
+app_starts_after_promotion() {
+  local up want got outside n
+  up=$(sed -n '/^### 3\./,/^### 4\./p' docs/runbooks/postgres-manual-promote.md | grep '^dc up ')
+  [ -n "$up" ] && [ "$(wc -l <<<"$up")" -eq 1 ] || fail "런북 3단계의 dc up 명령이 하나가 아님: $up" || return 1
+
+  outside=$(dc b config --services |
+    grep -vxE 'pgbackrest-files|backup-relay|postgres-peer|runtime-pg(-roles|-backup)?|ontology-pg(-roles)?|pgbouncer')
+  OUTSIDE=$outside yq -n '{"services": (strenv(OUTSIDE) | split("\n") | map({"key": ., "value": {"profiles": ["outside"]}}) | from_entries)}' \
+    >"$work/slice.yaml" || return 1
+
+  # 두 번 실행함. 처음에는 Postgres를 다시 만들면서 백업 컨테이너의 경보가 처음부터 다시 셈.
+  # 다시 만들 것이 없는 두 번째는 unhealthy인 백업 컨테이너를 그대로 만남
+  for n in 1 2; do
+    until_ok 240 backup_unhealthy b || { ops b health; fail "승격한 서버의 백업 컨테이너가 unhealthy가 아님"; return; }
+    health_says b '동기 대기 없음' || { ops b health; fail "unhealthy의 이유가 다름"; return; }
+    SLICE=$work/slice.yaml run_as b "$up" >"$work/out" 2>&1 || { cat "$work/out"; fail "승격 뒤 ${n}번째 앱 기동이 실패함: $up"; return; }
+    [ "$(dc b ps --format '{{.Health}}' pgbouncer)" = healthy ] || fail "PgBouncer가 정상이 아님" || return 1
+    [ "$(dc b ps --format '{{.State}}' runtime-pg-backup)" = running ] || fail "백업 컨테이너가 떠 있지 않음" || return 1
+  done
+  is b 'SELECT pg_is_in_recovery()' f || fail "주 서버가 아님" || return 1
+  # 경보는 그대로 남음
+  until_ok 240 backup_unhealthy b || fail "동기 대기가 없는데 백업 컨테이너가 unhealthy가 아님" || return 1
+
+  # 올리는 서비스는 pg-ops health를 보는 컨테이너만 뺀 전부
+  want=$(dc b config --format json |
+    yq -p=json '.services | to_entries | .[] | select((.value.healthcheck.test[1] // "") != "/usr/local/bin/pg-ops") | .key' | sort)
+  got=$(run_as b "dc() { if [ \"\$1\" = up ]; then shift 3; printf '%s\n' \"\$@\"; else server_dc \"\$on\" \"\$@\"; fi; }
+$up" | sort)
+  [ "$(dc b config --services | wc -l)" -gt "$(wc -l <<<"$want")" ] || fail "전체 구성에 백업 컨테이너가 없음" || return 1
+  [ "$got" = "$want" ] || fail "명령이 올리는 서비스가 다름: $(diff <(echo "$want") <(echo "$got"))"
+}
+
 old_primary_returns_as_standby() {
   dc a rm -fsv runtime-pg runtime-pg-backup >/dev/null 2>&1
   docker volume rm "$id-a_runtime-pg-data" "$id-a_runtime-pg-wal" >/dev/null || return 1
@@ -560,7 +607,8 @@ for t in setup empty_volume_is_refused storage_certificate_is_verified local_val
   verify_detects_corruption check_failure_is_reported \
   sync_without_standby_is_refused only_peer_can_reach_replication_port standby_streams standby_accepts_exporter \
   missing_sync_standby_is_alerted writes_stop_without_standby promote_needs_isolation \
-  promotion_keeps_acked_commits pgbouncer_writes_to_new_primary new_primary_backs_up old_primary_returns_as_standby \
+  promotion_keeps_acked_commits pgbouncer_writes_to_new_primary new_primary_backs_up \
+  app_starts_after_promotion old_primary_returns_as_standby \
   records_restore_points remote_restore_recovers_latest containers_keep_secrets_out_of_inspect \
   point_in_time_restore_stops_at_target restore_rejects_wrong_time; do
   ran=$((ran + 1))
