@@ -35,15 +35,23 @@ fake_digest=sha256:$(printf 'a%.0s' {1..64})
 kind_name=
 
 cleanup() {
+  local code=$? left
   [ -z "$kind_name" ] || kind delete cluster --name "$kind_name" --kubeconfig "$tmp/kubeconfig"
   if [ -e "$tmp/live.env" ]; then
-    dc down -v --timeout 1 >/dev/null 2>&1
+    # S3 컨테이너가 backup 네트워크에 붙어 있으면 dc down이 그 네트워크를 지우지 못함
     docker rm -fv "$id-s3" >/dev/null 2>&1
+    dc down -v --timeout 1 >/dev/null 2>&1
+    left=$(docker network ls --filter "label=com.docker.compose.project=$id" --format '{{.Name}}') || left="목록을 읽지 못함"
+    if [ -n "$left" ]; then
+      echo "FAIL 네트워크가 남음: ${left//$'\n'/ }" >&2
+      code=1
+    fi
   fi
   [ ! -e "$tmp/built" ] || docker rmi -f "$image" >/dev/null 2>&1
   # 리눅스에서는 컨테이너의 root가 비밀값 파일의 소유자를 바꿔 둠
   rm -rf "${tmp:?}" 2>/dev/null ||
     docker run --rm --network none -v "$PWD/out:/out" "$(pinned busybox)" rm -rf "/out/$id"
+  exit "$code"
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
