@@ -447,6 +447,8 @@ run_as() {
   (
     eval "$(declare -f dc | sed '1s/^dc /server_dc /')"
     on=$1
+    # eval에 넘긴 명령이 부름. 옛 shellcheck는 닿지 않는 코드로 봄
+    # shellcheck disable=SC2317
     dc() { server_dc "$on" "$@"; }
     eval "$2"
   )
