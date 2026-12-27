@@ -429,9 +429,12 @@ def schema_rejects_web_host_verification_bypass():
     def extra(*entries):
         return [*LOCAL, "--set-json", f"{env}={json.dumps(list(entries))}"]
 
+    # 진입점과 로더가 읽는 변수도 있어 허용 목록으로 둠. 지금 필요한 이름이 없어 빈 배열만 받음
     for name in ("TEMPORAL_TLS_ENABLE_HOST_VERIFICATION", "TEMPORAL_TLS_SERVER_NAME",
-                 "TEMPORAL_TLS_CA", "TEMPORAL_TLS_CA_DATA"):
-        rejected_lines(extra({"name": name, "value": "false"}), [(f"{env}/0/name", "'not' failed")])
+                 "TEMPORAL_TLS_CA", "TEMPORAL_TLS_CA_DATA", "BASH_ENV", "ENV", "LD_PRELOAD",
+                 "LD_LIBRARY_PATH", "PATH", "TEMPORAL_CONFIG_DIR", "TEMPORAL_ROOT",
+                 "TEMPORAL_ENVIRONMENT", "TEMPORAL_ADDRESS", "TEMPORAL_DEFAULT_NAMESPACE", "ARBITRARY_X"):
+        rejected_lines(extra({"name": name, "value": "x"}), [(env, "maxItems")])
     # UI는 환경 변수를 설정 파일에 따옴표 없이 넣어, 다른 이름의 줄바꿈 값으로도 tls 절이 무시됨
     for newline in ("\n", "\r", "\u0085", "\u2028", "\u2029"):
         rejected_lines(extra({"name": "TEMPORAL_DEFAULT_NAMESPACE", "value": f"default{newline}---"}),
@@ -456,11 +459,11 @@ def schema_rejects_web_host_verification_bypass():
     for path in (f"{web}.temporalAddress", f"{web}.tls.serverName"):
         rejected_lines([*LOCAL, "--set-json", f"{path}={json.dumps('frontend:7233' + chr(10) + '---')}"],
                        [(path, "does not match pattern")])
-    # TLS와 무관한 한 줄 값과 주소 지정은 그대로 렌더링됨
-    banner = {"name": "TEMPORAL_UI_BANNER_TEXT", "value": "점검 중"}
-    pod = render(*extra(banner), "--set", f"{web}.temporalAddress=temporal-frontend:7233")[
+    # 빈 배열과 주소 지정은 그대로 렌더링됨
+    pod = render(*extra(), "--set", f"{web}.temporalAddress=temporal-frontend:7233")[
         "Deployment/bot-platform-temporal-web"]["spec"]["template"]["spec"]
-    check(banner in pod["containers"][0]["env"], f"더한 환경 변수가 없음: {pod['containers'][0]['env']}")
+    address = {"name": "TEMPORAL_ADDRESS", "value": "temporal-frontend:7233"}
+    check(address in pod["containers"][0]["env"], f"지정한 주소가 없음: {pod['containers'][0]['env']}")
 
 
 def schema_rejects_two_instances():

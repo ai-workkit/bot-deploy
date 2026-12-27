@@ -325,7 +325,7 @@ pending:
 | `schema_rejects_mtls_off` | 불리언 여섯 개를 `false`로 주면 모두 거부 |
 | `schema_rejects_raw_temporal_tls` | `temporal.server.config.tls`에 끄는 값, 켜는 값, `null`을 하나씩 주면 모두 거부. 빈 객체는 설정을 바꾸지 않음 |
 | `schema_rejects_two_instances` | `instances: 2` 거부 |
-| `schema_rejects_web_host_verification_bypass` | `temporal.web`에 TLS 이름, 줄바꿈 값, `valueFrom`, `envFrom` 참조, 볼륨 마운트, 다른 `tls.mountPath`를 주면 거부. TLS와 무관한 한 줄 값은 렌더링됨 |
+| `schema_rejects_web_host_verification_bypass` | `temporal.web`에 `additionalEnv` 항목(이름 무관), 줄바꿈 값, `valueFrom`, `envFrom` 참조, 볼륨 마운트, 다른 `tls.mountPath`를 주면 거부. 빈 배열과 `temporalAddress` 지정은 렌더링됨 |
 | `schema_rejects_unknown_platform_key` | 새 객체 11곳(`postgres`, `postgres.clusters`, `postgres.clusters.runtime`, `postgres.backup`, `tls`, `ingress`, `ingress.hosts`, `ingress.allow`, `egress`, `oidc`, `oidc.groups`)의 모르는 키 거부 |
 | `private_values_ignored` | `git check-ignore`가 `values-company.private.yaml`을 무시 대상으로 답함 |
 

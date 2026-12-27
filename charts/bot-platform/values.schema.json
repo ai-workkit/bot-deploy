@@ -1011,15 +1011,13 @@
             },
             "additionalEnv": {
               "type": "array",
+              "maxItems": 0,
               "items": {
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
                   "name": {
-                    "type": "string",
-                    "not": {
-                      "pattern": "TLS"
-                    }
+                    "type": "string"
                   },
                   "value": {
                     "type": "string",
