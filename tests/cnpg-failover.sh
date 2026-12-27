@@ -155,6 +155,13 @@ def delays_are_fixed():
         same([spec[k] for k in ("failoverDelay", "switchoverDelay", "stopDelay")], [0, 120, 120], where)
 
 
+def primary_lease_is_fixed():
+    # 새 주 서버는 lease가 이 시간 동안 그대로여야 승격함. renew + retry + 고립 확인의 요청 제한 1초는 그보다 짧아야 함
+    for where, _, spec in every():
+        same(spec.get("primaryLease"),
+             {"leaseDurationSeconds": 10, "renewDeadlineSeconds": 6, "retryPeriodSeconds": 2}, where)
+
+
 def slots_keep_at_most_half_of_wal_volume():
     for where, _, spec in every():
         number, unit = re.fullmatch(r"(\d+)(\w+)", spec["walStorage"]["size"]).groups()
@@ -210,6 +217,12 @@ def checks_report_bad_specs():
         ("다른 클러스터의 영역 규칙", instances_spread_over_zones,
          lambda s: s["affinity"]["additionalPodAntiAffinity"][preferred_zone][0]["podAffinityTerm"]
          ["labelSelector"]["matchLabels"].update({"cnpg.io/cluster": "other-pg"})),
+        ("lease 설정 없음(기본 15초)", primary_lease_is_fixed,
+         lambda s: s.pop("primaryLease")),
+        ("lease 15초", primary_lease_is_fixed,
+         lambda s: s["primaryLease"].update(leaseDurationSeconds=15)),
+        ("renewDeadline 기본값", primary_lease_is_fixed,
+         lambda s: s["primaryLease"].pop("renewDeadlineSeconds")),
     ]
     for label, test, change in cases:
         DOCS = copy.deepcopy(good)
@@ -228,7 +241,7 @@ def checks_report_bad_specs():
 TESTS = [
     sizes_come_from_values, company_commits_wait_for_a_standby, local_single_instance_has_no_synchronous,
     instances_never_share_a_node, instances_spread_over_zones, disruption_budget_only_with_standbys,
-    delays_are_fixed, slots_keep_at_most_half_of_wal_volume, clients_point_at_rendered_clusters,
+    delays_are_fixed, primary_lease_is_fixed, slots_keep_at_most_half_of_wal_volume, clients_point_at_rendered_clusters,
     operators_run_on_different_nodes, checks_report_bad_specs,
 ]
 failed = 0
@@ -393,29 +406,91 @@ promoted_from() {
   [ -n "$now" ] && [ "$now" != "$1" ]
 }
 
-# timeline <장애 시각 ms>: 장애 뒤 승격에 관여한 이벤트와 경과 초. 이벤트 시각은 초 단위
-timeline() {
-  kubectl get events -A -o json >"$tmp/events" || return 1
-  python3 - "$1" "$tmp/events" <<'PY'
+# report_timeline <장애 ms> <승격 ms> <쓰기 재개 ms> <이벤트 JSON> <운영자 로그> <옛 주 서버>:
+# 승격에 관여한 이벤트, 구간별 시간, 옛 주 서버의 상태를 묻다 실패한 운영자 요청. 이벤트 시각은 초 단위
+report_timeline() {
+  python3 - "$@" <<'PY'
 import datetime
 import json
 import sys
 
-fault = int(sys.argv[1]) / 1000
+fault, promoted, resumed = (int(v) / 1000 for v in sys.argv[1:4])
+events_path, log_path, old = sys.argv[4:7]
 reasons = {"NodeNotReady", "LeaderElection", "PrimaryStatusCheckFailed", "FailingOver", "FailoverTarget"}
-with open(sys.argv[2], encoding="utf-8") as f:
+
+
+def since_fault(stamp):
+    return datetime.datetime.fromisoformat(stamp).timestamp() - fault
+
+
+with open(events_path, encoding="utf-8") as f:
     events = json.load(f)["items"]
 rows = set()
+first = {}
 for e in events:
     if e["reason"] not in reasons:
         continue
-    stamp = e.get("firstTimestamp") or e.get("eventTime") or e["metadata"]["creationTimestamp"]
-    after = datetime.datetime.fromisoformat(stamp).timestamp() - fault
-    if after >= -1:
-        rows.add((round(after), e["reason"], e["involvedObject"]["name"]))
+    after = since_fault(e.get("firstTimestamp") or e.get("eventTime") or e["metadata"]["creationTimestamp"])
+    if after < -1:
+        continue
+    rows.add((round(after), e["reason"], e["involvedObject"]["name"]))
+    # 파드의 NodeNotReady는 노드보다 늦게 적힐 수 있어 노드의 것만 구간에 씀
+    if e["reason"] != "NodeNotReady" or e["involvedObject"]["kind"] == "Node":
+        first[e["reason"]] = min(after, first.get(e["reason"], after))
 for after, reason, name in sorted(rows):
     print(f"  +{after}초 {reason} {name}")
+
+points = [("장애", 0.0), ("NotReady", first.get("NodeNotReady")), ("장애 조치 시작", first.get("FailingOver")),
+          ("승격", promoted - fault), ("쓰기 재개", resumed - fault)]
+points = [(name, at) for name, at in points if at is not None]
+print("  구간:", ", ".join(f"{a}→{b} {y - x:.0f}초" for (a, x), (b, y) in zip(points, points[1:])))
+
+with open(log_path, encoding="utf-8") as f:
+    for line in f:
+        start = line.find("{")
+        if start < 0 or "Cannot extract Pod status" not in line:
+            continue
+        entry = json.loads(line[start:])
+        if entry.get("podName") == old and since_fault(entry["ts"]) >= 0:
+            print(f"  +{since_fault(entry['ts']):.0f}초 운영자의 상태 조회 실패: {entry['error']}")
 PY
+}
+
+# timeline <장애 ms> <승격 ms> <쓰기 재개 ms> <옛 주 서버>
+timeline() {
+  local pod since
+  kubectl get events -A -o json >"$tmp/events" || return 1
+  since=$(python3 -c 'import datetime, sys
+print(datetime.datetime.fromtimestamp(int(sys.argv[1]) // 1000, datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"))' "$1") || return 1
+  : >"$tmp/operator.log"
+  for pod in $(k get pods -l app.kubernetes.io/name=cloudnative-pg -o name); do
+    # 차단한 노드의 파드는 로그를 읽을 수 없음
+    k logs "$pod" --since-time="$since" --request-timeout=10s >>"$tmp/operator.log" || echo "  ${pod}의 로그를 읽지 못함"
+  done
+  report_timeline "$1" "$2" "$3" "$tmp/events" "$tmp/operator.log" "$4"
+}
+
+timeline_splits_promotion_time() {
+  local at=2026-01-01T00
+  cat >"$tmp/events" <<JSON
+{"items": [
+  {"reason": "FailingOver", "firstTimestamp": "2025-12-31T23:58:00Z", "involvedObject": {"kind": "Cluster", "name": "c"}},
+  {"reason": "NodeNotReady", "firstTimestamp": "${at}:00:47Z", "involvedObject": {"kind": "Node", "name": "n"}},
+  {"reason": "NodeNotReady", "firstTimestamp": "${at}:00:44Z", "involvedObject": {"kind": "Pod", "name": "p"}},
+  {"reason": "FailingOver", "firstTimestamp": "${at}:01:24Z", "involvedObject": {"kind": "Cluster", "name": "c"}}
+]}
+JSON
+  printf '[pod/o/manager] {"ts":"%s","msg":"Cannot extract Pod status","podName":"%s","error":"%s"}\n' \
+    "${at}:01:23.9Z" old-1 "Client.Timeout exceeded" "${at}:01:25Z" other-2 "다른 파드" >"$tmp/operator.log"
+  # 장애 시각 2026-01-01T00:00:00Z
+  report_timeline 1767225600000 1767225705000 1767225715000 "$tmp/events" "$tmp/operator.log" old-1 >"$tmp/out" || return 1
+  diff - "$tmp/out" <<'OUT'
+  +44초 NodeNotReady p
+  +47초 NodeNotReady n
+  +84초 FailingOver c
+  구간: 장애→NotReady 47초, NotReady→장애 조치 시작 37초, 장애 조치 시작→승격 21초, 승격→쓰기 재개 10초
+  +84초 운영자의 상태 조회 실패: Client.Timeout exceeded
+OUT
 }
 
 # after_fault <이름> <옛 주 서버> <장애 시각 ms>: 승격, 쓰기 재개, 유실 대조
@@ -436,7 +511,7 @@ after_fault() {
   resumed=$(awk -v t="$promoted" '$2 > t {print $2}' "$tmp/confirmed" | sort -n | head -n 1)
   echo "측정 ${name}: ${old} -> ${new}, 승격 $((promoted - fault))ms, 쓰기 재개 $((resumed - fault))ms," \
     "확인된 커밋 ${count}건(장애 전 ${before}건) 유실 0건"
-  timeline "$fault" || return 1
+  timeline "$fault" "$promoted" "$resumed" "$old" || return 1
   [ $((resumed - fault)) -le "$rto_ms" ] || { echo "쓰기 재개가 목표 ${rto_ms}ms를 넘음"; return 1; }
 }
 
@@ -539,6 +614,7 @@ step() {
 
 step render_checks
 step comparison_reports_lost_commit
+step timeline_splits_promotion_time
 if [ "$mode" = render ]; then
   echo "${run}개 실행, 0개 실패. 클러스터 테스트는 돌리지 않음(render)"
   exit 0

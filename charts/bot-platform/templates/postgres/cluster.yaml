@@ -65,6 +65,11 @@ spec:
   failoverDelay: 0
   switchoverDelay: 120
   stopDelay: 120
+  # 새 주 서버의 lease 대기(기본 15초)를 줄여 승격을 앞당김. 값과 이유: docs/design/postgres.md 「CloudNativePG 클러스터 값」
+  primaryLease:
+    leaseDurationSeconds: 10
+    renewDeadlineSeconds: 6
+    retryPeriodSeconds: 2
   primaryUpdateStrategy: unsupervised
   primaryUpdateMethod: switchover
   # 1인스턴스에 PDB를 걸면 노드 drain이 막힘
