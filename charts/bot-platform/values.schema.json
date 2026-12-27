@@ -692,6 +692,11 @@
     },
     "temporal": {
       "type": "object",
+      "allOf": [
+        {
+          "$ref": "#/definitions/singleLine"
+        }
+      ],
       "required": [
         "server",
         "admintools",
@@ -710,11 +715,29 @@
           "properties": {
             "image": {
               "$ref": "#/definitions/image"
+            },
+            "additionalEnv": {
+              "$ref": "#/definitions/emptyList"
+            },
+            "additionalEnvSecretName": {
+              "const": ""
+            },
+            "additionalEnvConfigMapName": {
+              "const": ""
+            },
+            "additionalVolumeMounts": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/postgresCaMount"
+              }
             }
           }
         },
         "debug": true,
-        "extraObjects": true,
+        "extraObjects": {
+          "type": "array",
+          "maxItems": 0
+        },
         "fullnameOverride": true,
         "global": true,
         "imagePullSecrets": true,
@@ -759,6 +782,32 @@
               },
               "patternProperties": {
                 "(?i)^(system\\.disableStreamingAuthorizer|system\\.enableCrossNamespaceCommands|frontend\\.enableTokenNamespaceEnforcement|frontend\\.exposeAuthorizerErrors)$": false
+              }
+            },
+            "additionalEnv": {
+              "$ref": "#/definitions/emptyList"
+            },
+            "additionalEnvSecretName": {
+              "const": ""
+            },
+            "additionalEnvConfigMapName": {
+              "const": ""
+            },
+            "additionalVolumeMounts": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "#/definitions/postgresCaMount"
+                  },
+                  {
+                    "const": {
+                      "name": "worker-tls",
+                      "mountPath": "/etc/temporal/tls/worker",
+                      "readOnly": true
+                    }
+                  }
+                ]
               }
             },
             "internal-frontend": {
@@ -924,6 +973,9 @@
                     "secretName": {
                       "const": "temporal-internode-tls"
                     },
+                    "mountPath": {
+                      "const": "/etc/temporal/tls/internode"
+                    },
                     "serverName": {
                       "$ref": "#/definitions/name"
                     }
@@ -946,6 +998,9 @@
                     },
                     "secretName": {
                       "$ref": "#/definitions/name"
+                    },
+                    "mountPath": {
+                      "const": "/etc/temporal/tls/frontend"
                     },
                     "serverName": {
                       "$ref": "#/definitions/name"
@@ -2252,7 +2307,30 @@
       "properties": {
         "podDisruptionBudget": {
           "$ref": "#/definitions/temporalPdb"
+        },
+        "additionalEnv": {
+          "$ref": "#/definitions/emptyList"
         }
+      }
+    },
+    "emptyList": {
+      "type": "array",
+      "maxItems": 0
+    },
+    "postgresCaMount": {
+      "const": {
+        "name": "postgres-ca",
+        "mountPath": "/etc/temporal/tls/postgres",
+        "readOnly": true
+      }
+    },
+    "singleLine": {
+      "pattern": "^[^\\r\\n\\x{85}\\x{2028}\\x{2029}]*$",
+      "items": {
+        "$ref": "#/definitions/singleLine"
+      },
+      "additionalProperties": {
+        "$ref": "#/definitions/singleLine"
       }
     },
     "certificate": {

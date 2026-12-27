@@ -93,6 +93,25 @@ Temporal은 [연결 풀](postgres.md#연결-풀)을 거치지 않고 `temporal-p
 - 멤버십 포트는 Temporal의 기본값이 평문. 동적 설정 `system.enableRingpopTLS`로 켬. 시작할 때만 읽고, 켠 파드와 끈 파드는 서로 접속하지 못함. 평문으로 이미 떠 있는 클러스터에 적용할 때는 서버를 모두 멈춘 뒤 띄워야 함
 - 쿠버네티스와 Compose가 같은 설정을 씀. 다른 것은 발급하는 쪽뿐
 
+### 서버 설정 파일을 바꾸는 입력 거부
+
+차트는 `TEMPORAL_SERVER_CONFIG_FILE_PATH`로 설정 파일 틀을 가리킴. 값 파일이 이 경로나 파일을 바꾸면 [위 mTLS 설정](#mtls)의 스키마 규칙을 거치지 않아 `values.schema.json`이 아래 입력을 거부.
+
+| 입력 | 규칙 | 거부하는 까닭 |
+|---|---|---|
+| `temporal.server.additionalEnv`, `temporal.server.{frontend,history,matching,worker}.additionalEnv`, `temporal.admintools.additionalEnv` | 허용 목록. 지금 필요한 이름이 없어 빈 배열만(`maxItems: 0`) | 같은 이름을 뒤에 적으면 뒤의 값이 적용됨. 진입점과 로더가 읽는 변수도 있어 허용 목록으로 둠 |
+| `temporal.{server,admintools}.additionalEnvSecretName`, `additionalEnvConfigMapName` | 빈 문자열만 | Secret과 ConfigMap의 값은 스키마가 볼 수 없음 |
+| `temporal.server.additionalVolumeMounts` | 차트가 적은 `postgres-ca`, `worker-tls` 마운트와 똑같은 항목만 | 설정 파일 위에 다른 파일을 올릴 수 있음 |
+| `temporal.admintools.additionalVolumeMounts` | 차트가 적은 `postgres-ca` 마운트와 똑같은 항목만 | 같음 |
+| `temporal.server.tls.{internode,frontend}.mountPath` | `const: /etc/temporal/tls/<구간>` | 인증서 Secret을 설정 파일 자리에 올릴 수 있음 |
+| `temporal` 아래 모든 문자열 값 | 줄바꿈 문자(CR, LF, U+0085, U+2028, U+2029) 거부 | 하위 차트가 여러 값을 따옴표 없이 넣어 줄바꿈 뒤에 `env`나 `envFrom`을 이어 붙일 수 있음 |
+| `temporal.extraObjects` | 빈 배열만 | 같은 이름의 ConfigMap을 더하면 설정 파일이 바뀜 |
+
+- 환경 변수가 필요한 작업은 그 자리의 `maxItems: 0`을 `items`의 `name` `enum`으로 바꾸고 `valueFrom`은 계속 거부. 마운트가 필요한 작업은 그 항목만 허용 목록에 더함
+- 1.33.0 서버 이미지는 `TEMPORAL_SERVER_CONFIG_FILE_PATH`가 가리키는 파일을 읽는 것을 Docker로 확인. 같은 이름이 두 번 있을 때 뒤의 값이 적용되는지는 쿠버네티스에서 돌려 보지 못함
+- `additionalInitContainers`는 다른 컨테이너를 더할 뿐 서버 컨테이너의 환경 변수와 마운트를 바꾸지 못해 그대로 둠
+- Compose의 서버 환경 변수와 마운트는 `compose` 파일에 고정돼 있고 값 파일 입력이 없음
+
 ### 인증서 교체
 
 | | 쿠버네티스 | Compose |
