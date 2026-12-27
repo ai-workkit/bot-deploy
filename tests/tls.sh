@@ -303,6 +303,36 @@ compose_failed_ca_change_keeps_files() {
     cmp "$tmp/company-ca.crt" "$dir/ca.crt" && "$certs" check "$dir"
 }
 
+compose_company_ca_needs_args() {
+  local dir=$tmp/company-renew hint="CA 인증서와 키를 인자로 줌"
+  # 다시 발급할 것이 없는 폴더
+  issue_fails_and_keeps "$certs" "$tmp/given" "ca.key 없음. 사내 CA로 발급한 폴더면 $hint" || return 1
+  # 만료가 30일 안이라 다시 발급할 것이 있는 폴더
+  CERT_DAYS=20 "$certs" issue "$dir" "$tmp/company-ca.crt" "$tmp/company-ca.key" >/dev/null || return 1
+  issue_fails_and_keeps "$certs" "$dir" "$hint" || return 1
+  "$certs" issue "$dir" "$tmp/company-ca.crt" "$tmp/company-ca.key" >"$tmp/issued" || return 1
+  if [ "$(grep -c '^발급 ' "$tmp/issued")" -ne 11 ]; then cat "$tmp/issued"; return 1; fi
+  "$certs" check "$dir" && signed_by "$tmp/company-ca.crt" "$dir/temporal-web-tls" || return 1
+  [ ! -e "$dir/ca.key" ] || fail "받은 CA인데 CA 키가 생김"
+}
+
+# 자체 서명에서 사내 CA로 바꾼 폴더에는 ca.crt와 짝이 아닌 옛 ca.key가 남음
+compose_stale_ca_key_needs_args() {
+  local dir=$tmp/stale-key
+  "$certs" issue "$dir" >/dev/null &&
+    "$certs" issue "$dir" "$tmp/company-ca.crt" "$tmp/company-ca.key" >/dev/null || return 1
+  issue_fails_and_keeps "$certs" "$dir" "ca.key가 ca.crt의 키가 아님"
+}
+
+compose_self_signed_renews_without_args() {
+  local dir=$tmp/self-renew
+  CERT_DAYS=20 "$certs" issue "$dir" >/dev/null && cp "$dir/ca.crt" "$tmp/self-renew-ca.crt" &&
+    "$certs" issue "$dir" >"$tmp/issued" || return 1
+  if [ "$(grep -c '^발급 ' "$tmp/issued")" -ne 11 ]; then cat "$tmp/issued"; return 1; fi
+  cmp "$tmp/self-renew-ca.crt" "$dir/ca.crt" && "$certs" check "$dir" && "$certs" issue "$dir" >"$tmp/issued" || return 1
+  [ "$(grep -c '^유지 ' "$tmp/issued")" -eq 11 ] || { cat "$tmp/issued"; return 1; }
+}
+
 compose_unreadable_certificate_list_fails() {
   local command root
   certs_with_values "$tmp/list-missing" &&
@@ -523,7 +553,8 @@ for t in renders_same_certificates issuer_follows_values lifetime_is_90_days_and
   certificates_match_consumers schema_rejects_bad_certificate compose_names_and_sans_match_chart \
   compose_keys_are_private compose_check_rejects_san_mismatch compose_check_rejects_expiring_and_expired \
   compose_check_rejects_broken_files compose_check_rejects_wrong_usage compose_issue_replaces_only_failing compose_failed_issue_keeps_files \
-  compose_uses_given_ca compose_internode_has_its_own_ca compose_failed_ca_change_keeps_files compose_unreadable_certificate_list_fails; do
+  compose_uses_given_ca compose_internode_has_its_own_ca compose_failed_ca_change_keeps_files compose_company_ca_needs_args compose_stale_ca_key_needs_args \
+  compose_self_signed_renews_without_args compose_unreadable_certificate_list_fails; do
   run "$t" "$t"
 done
 run tls_connection_compose tls_connection "$tmp/compose/runtime-pg-server-tls" runtime-pg-rw

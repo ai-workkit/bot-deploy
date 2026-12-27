@@ -56,14 +56,29 @@ sql 'SELECT application_name, state, sync_state FROM pg_stat_replication'
 
 자동 갱신이 없음. `secrets`는 `BOT_SECRETS_DIR`의 경로
 
+갱신 명령은 CA에 따라 하나만 실행함. 자체 서명 CA
+
 ```sh
 secrets=out/secrets
 compose/tls/certs.sh check "$secrets"
 compose/tls/certs.sh issue "$secrets"
+```
+
+사내 CA. `ca_crt`, `ca_key`는 사내 CA의 인증서와 키 경로
+
+```sh
+secrets=out/secrets
+compose/tls/certs.sh check "$secrets"
+compose/tls/certs.sh issue "$secrets" "$ca_crt" "$ca_key"
+```
+
+발급한 뒤
+
+```sh
 dc restart "$pg"
 dc up -d --wait "$pg"
 ```
 
 - `issue`는 남은 기간이 30일 미만이거나 검사에 실패한 인증서만 다시 만들고 나머지는 `유지`로 둠
-- 사내 CA를 쓰면 `issue`의 뒤에 CA 인증서와 키를 줌
+- 사내 CA를 쓰는데 인자 없이 부르면 `ca.key 없음`이나 `ca.crt의 키가 아님`으로 실패하고 파일은 그대로
 - Postgres는 뜰 때 인증서를 읽으므로 다시 띄워야 함. 그동안 쓰기가 끊김. `pgbouncer`도 `dc up -d --force-recreate --wait pgbouncer`

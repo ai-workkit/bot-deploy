@@ -59,14 +59,29 @@ k exec prometheus-0 -c prometheus -- promtool query instant http://127.0.0.1:909
 
 root로 실행함. `secrets`는 `BOT_SECRETS_DIR`의 경로
 
+갱신 명령은 CA에 따라 하나만 실행함. 자체 서명 CA
+
 ```sh
 secrets=out/secrets
 compose/tls/certs.sh check "$secrets"
 compose/tls/certs.sh issue "$secrets"
+```
+
+사내 CA. `ca_crt`, `ca_key`는 사내 CA의 인증서와 키 경로
+
+```sh
+secrets=out/secrets
+compose/tls/certs.sh check "$secrets"
+compose/tls/certs.sh issue "$secrets" "$ca_crt" "$ca_key"
+```
+
+발급한 뒤
+
+```sh
 dc logs --tail 200 temporal | grep 'TLS certificates\|failed to load certificates'
 dc exec prometheus promtool query instant http://127.0.0.1:9090 'max(certificates_expired)'
 ```
 
 - 서버가 5분 안에 새 인증서를 읽음. 다시 띄우지 않아도 됨. CA가 바뀌었으면 `dc restart temporal temporal-ui`
-- `issue`는 CA를 새로 만들지 않음. 서비스 사이 포트의 CA가 만료됐으면 `temporal-internode-ca.crt`와 `temporal-internode-ca.key`를 지우고 `issue`, `dc restart temporal`
-- 경보가 난 까닭은 날마다 도는 `issue`가 멈춘 것. cron이나 systemd 타이머를 고침
+- `issue`는 CA를 새로 만들지 않음. 서비스 사이 포트의 CA가 만료됐으면 `temporal-internode-ca.crt`와 `temporal-internode-ca.key`를 지우고 위 갱신 명령, `dc restart temporal`
+- 경보가 난 까닭은 날마다 도는 `issue`가 멈춘 것. cron이나 systemd 타이머를 고침. 사내 CA인데 명령에 CA 인자가 없으면 `ca.key 없음`이나 `ca.crt의 키가 아님`으로 실패함
