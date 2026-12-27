@@ -56,8 +56,9 @@ compose/tls/certs.sh check <디렉터리>
 ```
 
 - 디렉터리는 git 밖에 둠. 키 파일은 0600
+- 갱신도 처음 발급한 것과 같은 명령. 사내 CA의 키는 디렉터리에 복사하지 않으므로 갱신 때마다 인자로 줌. 인자를 빼면 다시 발급할 것이 없어도 종료 코드 1. `ca.crt`와 짝이 아닌 옛 `ca.key`가 남은 디렉터리도 같음
 - `issue`를 다시 실행하면 남은 기간 30일 미만이거나 검사에 실패한 인증서만 발급. 모두 발급하고 검사한 뒤에만 파일을 옮김. 인증서 목록 읽기, 서명, 검사 가운데 하나라도 실패하면 CA 인증서를 포함해 쓰던 파일을 바꾸지 않고 종료 코드 1. Temporal은 새 파일을 스스로 읽음([인증서 교체](temporal.md#인증서-교체)). 나머지 서비스의 재시작은 Compose 구성(#14)에서
-- CA 교체와 CA 만료(자체 서명 5년)는 자동이 아님. 새 CA와 키를 주고 `issue`를 실행하면 `temporal-internode-tls`를 뺀 모든 인증서를 다시 발급. internode 전용 CA는 `temporal-internode-ca.crt`와 `.key`를 지운 뒤 `issue`를 실행하면 새로 만듦
+- CA 교체와 CA 만료(자체 서명 5년)는 자동이 아님. 새 CA와 키를 주고 `issue`를 실행하면 `temporal-internode-tls`를 뺀 모든 인증서를 다시 발급. internode 전용 CA는 `temporal-internode-ca.crt`와 `.key`를 지운 뒤 위 갱신 명령을 실행하면 새로 만듦
 - `check`는 인증서마다 자기 CA로 검사함. `temporal-internode-tls`가 공통 CA로 서명됐거나 두 CA 가운데 하나가 14일 안에 만료하면 종료 코드 1
 
 ## 남은 것

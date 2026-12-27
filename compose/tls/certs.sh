@@ -4,6 +4,7 @@
 #         compose/tls/certs.sh check <디렉터리>
 # issue: CA를 주지 않으면 <디렉터리>에 자체 서명 CA를 만듦. 차트에서 ca를 적은 인증서는 받은 CA와 관계없이
 #        <디렉터리>/<ca>.crt의 전용 CA가 서명하고, 없으면 만듦. 남은 기간이 30일 미만이거나 검사에 실패한 인증서만 다시 발급
+#        CA를 주지 않았는데 <디렉터리>/ca.crt의 키인 ca.key가 없으면(사내 CA) 발급할 것이 없어도 실패
 # check: 체인, SAN, 용도, 키 짝, 14일 안 만료를 검사하고 하나라도 어긋나면 1. 만료 경보는 이 종료 코드를 씀
 set -euo pipefail
 
@@ -84,6 +85,14 @@ new_ca() {
 # 새 파일은 모두 임시 폴더에서 만들고 검사함. 하나라도 실패하면 <디렉터리>를 바꾸지 않음
 issue() {
   local out=$1 given_crt=${2:-} given_key=${3:-} list name san eku new ca ca_key issued=
+  # 사내 CA로 발급한 폴더에는 그 CA의 키가 없음. 첫 재발급까지 정상으로 보이지 않게 여기서 실패
+  if [ -z "$given_crt" ] && [ -f "$out/ca.crt" ]; then
+    local hint="사내 CA로 발급한 폴더면 CA 인증서와 키를 인자로 줌: certs.sh issue <디렉터리> <CA 인증서> <CA 키>"
+    [ -f "$out/ca.key" ] || die "${out}/ca.key 없음. ${hint}"
+    # 자체 서명에서 사내 CA로 바꾼 폴더에는 옛 자체 서명 CA의 키가 남아 있음
+    [ "$(openssl x509 -in "$out/ca.crt" -noout -pubkey)" = "$(openssl pkey -in "$out/ca.key" -pubout)" ] ||
+      die "${out}/ca.key가 ca.crt의 키가 아님. ${hint}"
+  fi
   list=$(names)
   tmp=$(mktemp -d)
   trap 'rm -rf "${tmp:?}"' EXIT

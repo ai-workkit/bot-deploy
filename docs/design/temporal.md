@@ -122,9 +122,18 @@ Temporal은 [연결 풀](postgres.md#연결-풀)을 거치지 않고 `temporal-p
 
 | | 쿠버네티스 | Compose |
 |---|---|---|
-| 발급 | cert-manager가 만료 30일 전에 | `compose/tls/certs.sh issue <디렉터리>`가 남은 기간 30일 미만인 것을. 서버의 cron이나 systemd 타이머로 하루 한 번 root가 실행 |
+| 발급 | cert-manager가 만료 30일 전에 | `certs.sh issue`가 남은 기간 30일 미만인 것을. 서버의 cron이나 systemd 타이머로 하루 한 번 root가 실행. 명령은 아래 |
 | 서버가 보는 파일 | kubelet이 Secret 볼륨을 갱신. 1분 남짓 | 같은 파일에 덮어써 바로 보임 |
 | 서버 | 5분마다 다시 읽음(`refreshInterval`) | 같음 |
+
+Compose의 갱신 명령은 CA에 따라 다름
+
+| CA | 명령 |
+|---|---|
+| 자체 서명 | `compose/tls/certs.sh issue <디렉터리>` |
+| 사내 CA | `compose/tls/certs.sh issue <디렉터리> <CA 인증서> <CA 키>` |
+
+- 사내 CA로 발급한 디렉터리에는 `ca.key`가 없음. 인자 없이 부르면 다시 발급할 것이 없어도 종료 코드 1이고 파일은 그대로
 
 - 새 접속부터 새 인증서를 쓰고 이미 맺은 접속은 끊지 않음. 서버를 다시 시작하지 않음
 - 파일을 바꾸는 도중에 읽어 키와 인증서가 어긋나면 쓰던 것을 그대로 쓰고 다음 간격에 다시 읽음
@@ -136,7 +145,7 @@ Temporal은 [연결 풀](postgres.md#연결-풀)을 거치지 않고 `temporal-p
 | CA | 쿠버네티스 | Compose |
 |---|---|---|
 | 공통 | 발급자가 정함 | 새 CA와 키를 주고 `certs.sh issue`. internode 인증서는 그대로 |
-| internode 전용 | cert-manager가 만료 180일 전에 같은 키로 갱신. 옛 CA를 읽어 둔 서버도 새 CA가 서명한 인증서를 검증하므로 접속이 이어짐. 180일 안에 서버를 한 번 다시 띄움 | 만료(5년) 전에 `temporal-internode-ca.crt`와 `.key`를 지우고 `certs.sh issue`, `temporal` 재시작 |
+| internode 전용 | cert-manager가 만료 180일 전에 같은 키로 갱신. 옛 CA를 읽어 둔 서버도 새 CA가 서명한 인증서를 검증하므로 접속이 이어짐. 180일 안에 서버를 한 번 다시 띄움 | 만료(5년) 전에 `temporal-internode-ca.crt`와 `.key`를 지우고 위 갱신 명령, `temporal` 재시작 |
 
 ### 만료 경보
 
