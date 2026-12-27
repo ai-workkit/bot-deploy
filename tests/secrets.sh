@@ -264,8 +264,8 @@ schema_keys_are_read_by_chart() {
     if grep -qxF "$s *" "$tmp/all" && { [ "$k" = seaweedfs_s3_config ] || ! grep "^$s " "$tmp/all" | grep -qv ' \*$'; }; then
       continue
     fi
-    # CNPG가 만드는 Secret은 서비스 템플릿이 들어오기 전까지 Compose만 읽음
-    if schema_keys 'select(has("k8s"))' | grep -qxF "$s/$k" && compose_refs | grep -qxF "$s/$k"; then
+    # k8s: none은 쿠버네티스에서 쓰지 않는 값이라 Compose만 읽음
+    if schema_keys 'select(.k8s == "none")' | grep -qxF "$s/$k" && compose_refs | grep -qxF "$s/$k"; then
       continue
     fi
     echo "차트가 읽지 않음: $s/$k"
@@ -275,6 +275,49 @@ schema_keys_are_read_by_chart() {
   while IFS=/ read -r s k; do
     ! grep -q "^$s " "$tmp/all" || { echo "pending을 지워야 함: $s"; return 1; }
   done < <(schema_keys 'select(has("pending"))')
+  # CNPG가 만드는 Secret은 차트가 읽기 전까지 Compose가 읽어야 남겨 둘 이유가 있음
+  compose_refs >"$tmp/compose-refs"
+  while IFS=/ read -r s k; do
+    grep -qxF "$s/$k" "$tmp/compose-refs" || { echo "pending인데 Compose도 읽지 않음: $s/$k"; return 1; }
+  done < <(schema_keys 'select(has("pending") and .k8s == "cnpg")')
+}
+
+# 차트 사본에서 temporal-pg-app 참조를 지우면 Compose가 읽어도 실패함
+lost_chart_ref_is_rejected() {
+  rm -rf "$tmp/lost-chart"
+  cp -RL "$chart" "$tmp/lost-chart" || return 1
+  sed 's/existingSecret: temporal-pg-app$/existingSecret: lost-ref/' "$chart/values.yaml" >"$tmp/lost-chart/values.yaml"
+  if (chart=$tmp/lost-chart; schema_keys_are_read_by_chart) >"$tmp/lost.out" 2>&1; then
+    echo "차트 참조를 지웠는데 통과함"
+    return 1
+  fi
+  grep -qxF '차트가 읽지 않음: temporal-pg-app/password' "$tmp/lost.out" || { cat "$tmp/lost.out"; return 1; }
+}
+
+# 차트가 읽지 않는 pending 항목과 k8s: none 항목은 Compose의 참조가 사라지면 실패함
+lost_compose_ref_is_rejected() {
+  local ref message
+  while read -r ref message; do
+    compose_refs | grep -vxF "$ref" >"$tmp/lost-compose"
+    if (compose_refs() { cat "$tmp/lost-compose"; }; schema_keys_are_read_by_chart) >"$tmp/lost.out" 2>&1; then
+      echo "Compose 참조를 지웠는데 통과함: $ref"
+      return 1
+    fi
+    grep -qxF "$message: $ref" "$tmp/lost.out" || { cat "$tmp/lost.out"; return 1; }
+  done <<'CASES'
+bot-approval-db/password pending인데 Compose도 읽지 않음
+postgres-replication/password 차트가 읽지 않음
+CASES
+}
+
+# 차트가 pending 항목을 읽기 시작하면 표시를 지우기 전까지 실패함
+chart_reading_pending_is_rejected() {
+  { all_refs && echo 'bot-approval-db password'; } >"$tmp/refs-with-pending" || return 1
+  if (all_refs() { cat "$tmp/refs-with-pending"; }; schema_keys_are_read_by_chart) >"$tmp/lost.out" 2>&1; then
+    echo "차트가 읽는데 통과함"
+    return 1
+  fi
+  grep -qxF 'pending을 지워야 함: bot-approval-db' "$tmp/lost.out" || { cat "$tmp/lost.out"; return 1; }
 }
 
 # CNPG가 만드는 Secret은 쿠버네티스의 파드가 읽지 않으면 남겨 둘 이유가 없음
@@ -556,7 +599,8 @@ ran=0 failed=0
 for t in files_hold_every_schema_key files_hold_env_values seaweedfs_config_matches_keys \
   files_and_folders_are_private k8s_and_files_hold_same_keys k8s_s3_config_adds_backup_account external_and_k8s_hold_same_keys \
   external_template_builds_same_s3_config external_options_apply chart_refs_are_in_schema \
-  compose_refs_are_in_schema schema_keys_are_read_by_chart generated_keys_are_made_and_read_by_chart \
+  compose_refs_are_in_schema schema_keys_are_read_by_chart lost_chart_ref_is_rejected lost_compose_ref_is_rejected \
+  chart_reading_pending_is_rejected generated_keys_are_made_and_read_by_chart \
   missing_keys_are_rejected env_file_must_be_0600 check_rejects_bad_files \
   check_rejects_open_folders blocked_target_changes_nothing out_inside_repo_must_be_ignored \
   git_failure_is_reported_apart check_follows_out_symlink \
