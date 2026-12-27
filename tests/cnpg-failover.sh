@@ -481,7 +481,8 @@ timeline_splits_promotion_time() {
 ]}
 JSON
   printf '[pod/o/manager] {"ts":"%s","msg":"Cannot extract Pod status","podName":"%s","error":"%s"}\n' \
-    "${at}:01:23.9Z" old-1 "Client.Timeout exceeded\n" "${at}:01:25Z" other-2 "다른 파드" >"$tmp/operator.log"
+    "${at}:01:23.9Z" old-1 "Client.Timeout exceeded\n" "${at}:01:25Z" other-2 "다른 파드" \
+    "2025-12-31T23:59:00Z" old-1 "장애 전" >"$tmp/operator.log"
   # 장애 시각 2026-01-01T00:00:00Z
   report_timeline 1767225600000 1767225705000 1767225715000 "$tmp/events" "$tmp/operator.log" old-1 >"$tmp/out" || return 1
   diff - "$tmp/out" <<'OUT' || return 1
