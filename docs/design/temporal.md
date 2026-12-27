@@ -107,7 +107,7 @@ Temporal은 [연결 풀](postgres.md#연결-풀)을 거치지 않고 `temporal-p
 | `temporal.admintools.additionalVolumes` | 이름이 `postgres-ca`인 볼륨만. 스키마 Job도 이 값을 씀 | 같음 |
 | `temporal.server.tls.{internode,frontend}.mountPath` | `const: /etc/temporal/tls/<구간>` | 인증서 Secret을 설정 파일 자리에 올릴 수 있음 |
 | `temporal` 아래 모든 문자열 값과 객체의 키 | 줄바꿈 문자(CR, LF, U+0085, U+2028, U+2029) 거부 | 하위 차트가 여러 값을 따옴표 없이 넣어 줄바꿈 뒤에 `env`나 `envFrom`을 이어 붙일 수 있음 |
-| `temporal.extraObjects` | 빈 배열만 | 같은 이름의 ConfigMap을 더하면 설정 파일이 바뀜 |
+| `temporal.extraObjects`, `langfuse.extraManifests`, `clickhouse-operator.extraManifests`, `opensearch.extraObjects`, `otel-collector.extraManifests` | 빈 배열만 | 같은 이름의 ConfigMap을 더하면 설정 파일이 바뀜 |
 | `temporal.server.frontend.service.annotations`, `temporal.web.service.annotations` | 빈 객체만(`maxProperties: 0`) | 하위 차트가 템플릿으로 실행해 렌더링 중인 값을 바꿀 수 있음. 스키마 검사는 렌더링 전에 끝남 |
 | `langfuse`, `clickhouse-operator` 아래 모든 문자열 값과 객체의 키 | 템플릿 문법(`{{`)은 차트 기본값과 같은 문자열만 | 이 차트들은 Temporal보다 먼저 `tpl`을 실행하고 `.Release`는 모든 하위 차트가 함께 씀 |
 

@@ -527,6 +527,10 @@ def schema_rejects_server_config_override():
             ("temporal.schema.backoffLimit", "1\ny", "temporal.schema.backoffLimit"),
             ("temporal.nameOverride", "x\ny", "temporal.nameOverride")):
         rejected_lines(given(path, value), [(where, "does not match pattern")])
+    # 다른 하위 차트의 임의 매니페스트로도 같은 ConfigMap을 더할 수 있음
+    for path in ("langfuse.extraManifests", "clickhouse-operator.extraManifests", "opensearch.extraObjects",
+                 "otel-collector.extraManifests"):
+        rejected_lines(given(path, ["x"]), [(path, "maxItems")])
     # 객체를 주면 키가 그대로 찍혀 키의 줄바꿈도 같음. 키 거부의 경로는 helm이 다르게 적어 사유만 봄
     for path in (f"{server}.history.schedulerName", f"{tools}.temporalAddress"):
         rejected_keys(given(path, {"x\ny": 1}), "x\\ny")

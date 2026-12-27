@@ -674,7 +674,9 @@
         "certManager": true,
         "controller": true,
         "crd": true,
-        "extraManifests": true,
+        "extraManifests": {
+          "$ref": "#/definitions/emptyList"
+        },
         "global": true,
         "manager": {
           "type": "object",
@@ -1307,7 +1309,9 @@
         "extraContainers": true,
         "extraEnvs": true,
         "extraEnvsFrom": true,
-        "extraManifests": true,
+        "extraManifests": {
+          "$ref": "#/definitions/emptyList"
+        },
         "extraVolumeMounts": true,
         "extraVolumes": true,
         "fullnameOverride": true,
@@ -1430,7 +1434,9 @@
             }
           }
         },
-        "extraManifests": true,
+        "extraManifests": {
+          "$ref": "#/definitions/emptyList"
+        },
         "fullnameOverride": true,
         "global": true,
         "langfuse": {
@@ -1691,7 +1697,9 @@
         "extraContainers": true,
         "extraEnvs": true,
         "extraInitContainers": true,
-        "extraObjects": true,
+        "extraObjects": {
+          "$ref": "#/definitions/emptyList"
+        },
         "extraVolumeMounts": true,
         "extraVolumes": true,
         "fsGroup": true,
