@@ -87,9 +87,11 @@ for pg in $pgs; do dc exec $pg-pg-backup pg-ops promote --isolated 10.0.0.10 || 
 ### 3. PgBouncer 대상 변경과 앱 기동
 
 - PgBouncer와 앱은 같은 서버의 `<이름>-pg-rw`를 부름. B에서 나머지 서비스를 띄우면 대상이 B의 새 주 서버가 됨
+- 백업 컨테이너는 목록에서 뺌. 승격한 서버에는 동기 대기가 없어 약 2분 뒤부터 `동기 대기 없음` 경보로 unhealthy이고, `--wait`의 대상이면 명령이 실패로 끝남
+- A가 대기로 돌아와 `sync-on`을 마치기 전에는 서비스를 지정하지 않은 `dc up -d --wait`와 `compose/deploy.sh`도 같은 이유로 실패로 끝날 수 있음
 
 ```sh
-dc up -d --wait
+dc up -d --wait $(dc config --services | grep -v -- '-pg-backup$')
 dc exec pgbouncer sh -c 'PGPASSWORD="$(cat /run/secrets/runtime-pg-app-password)" psql -h 127.0.0.1 -p 6432 -U runtime -d runtime -c "SELECT pg_is_in_recovery()"'   # f
 ```
 
