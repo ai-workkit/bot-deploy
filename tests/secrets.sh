@@ -356,7 +356,7 @@ blocked_target_changes_nothing() {
 
 # 저장소 복사본에서 돌려 실제 작업 폴더에는 아무것도 만들지 않음
 out_inside_repo_must_be_ignored() {
-  local repo=$tmp/repo msg='git이 무시하는 경로로 확인되지 않음'
+  local repo=$tmp/repo msg='git이 무시하지 않는 경로'
   rm -rf "$repo" "$tmp/link" "$tmp/outer" "$tmp/repolink"
   mkdir -p "$repo/local" "$repo/docs" "$repo/out" "$tmp/outer"
   cp local/secrets.sh "$repo/local/"
@@ -389,6 +389,45 @@ out_inside_repo_must_be_ignored() {
     rm -rf .git
     secrets files --env "$tmp/good.env" --out leak >/dev/null
   )
+}
+
+# git이 답하지 못하면 「무시하지 않음」과 다른 메시지로 거부하고 아무것도 만들지 않음
+git_failure_is_reported_apart() {
+  local repo=$tmp/owner-repo
+  rm -rf "$repo"
+  mkdir -p "$repo/local"
+  cp local/secrets.sh "$repo/local/"
+  cp secrets.schema.yaml .gitignore "$repo/"
+  git init -q "$repo" || return 1
+  (
+    cd "$repo" || exit 1
+    # 사용자의 safe.directory 설정이 있으면 소유자 검사를 통과하므로 전역·시스템 설정을 끊음
+    export GIT_TEST_ASSUME_DIFFERENT_OWNER=1 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+    for cmd in files check; do
+      if [ "$cmd" = files ]; then
+        fails 'git이 실패해(종료 코드 128)' files --env "$tmp/good.env" --out out/secrets || exit 1
+      else
+        fails 'git이 실패해(종료 코드 128)' check --out out/secrets || exit 1
+      fi
+      grep -qF 'dubious ownership' "$tmp/err" || { echo "git의 오류가 없음"; cat "$tmp/err"; exit 1; }
+      grep -qF 'safe.directory 안내' "$tmp/err" || { echo "안내가 없음"; cat "$tmp/err"; exit 1; }
+      ! grep -qF '무시하지 않는 경로' "$tmp/err" || { echo "무시 규칙 탓으로 알림"; exit 1; }
+    done
+    [ ! -e out ] || { echo "거부하고도 파일을 만듦"; exit 1; }
+  )
+}
+
+# --out이 비밀값 폴더를 가리키는 심볼릭 링크면 링크가 아닌 대상 폴더의 권한을 봄
+check_follows_out_symlink() {
+  generate || return 1
+  rm -f "$tmp/out-link"
+  ln -s "$tmp/out" "$tmp/out-link"
+  secrets check --out "$tmp/out-link" >/dev/null || return 1
+  chmod 755 "$tmp/out"
+  fails "권한 0700인 폴더가 아님: $tmp/out-link" check --out "$tmp/out-link"
+  local rc=$?
+  chmod 700 "$tmp/out"
+  return "$rc"
 }
 
 # bad_line <줄> <메시지>
@@ -460,6 +499,7 @@ for t in files_hold_every_schema_key files_hold_env_values seaweedfs_config_matc
   compose_refs_are_in_schema schema_keys_are_read_by_chart generated_keys_are_made_and_read_by_chart \
   missing_keys_are_rejected env_file_must_be_0600 check_rejects_bad_files \
   check_rejects_open_folders blocked_target_changes_nothing out_inside_repo_must_be_ignored \
+  git_failure_is_reported_apart check_follows_out_symlink \
   malformed_env_is_rejected output_never_contains_values \
   bad_arguments_are_rejected secret_files_are_ignored_by_git; do
   ran=$((ran + 1))

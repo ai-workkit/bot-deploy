@@ -65,6 +65,13 @@
 - Compose(#14)는 이 파일을 `secrets:`의 `file:`로 읽기 전용 주입
 - 파일 출처의 Compose secret은 `uid`, `gid`, `mode`를 바꾸지 못함([Compose 명세](https://docs.docker.com/reference/compose-file/services/#secrets)). 리눅스 서버에서 컨테이너 사용자가 파일 소유자와 다르면 0600 파일을 읽지 못할 수 있음. `up`마다 도는 `secrets-owner` 서비스가 소유자를 구성요소별 사용자로 바꿈([표](tasks/dp-compose.md#비밀값-파일의-소유자를-컨테이너-사용자로))
 - 값을 바꾸면 파일을 다시 만들고 `docker compose ... up -d --force-recreate <서비스>`. 리눅스 서버에서는 소유자가 바뀐 뒤라 `local/secrets.sh`를 root로 실행
+- 저장소 안의 `--out`(기본값 포함)은 git으로 확인하므로, git이 답하지 못하면 `files`와 `check` 모두 거부하고 「git이 실패해」로 알림. 「git이 무시하지 않는 경로」는 무시 규칙에 없거나 이미 추적 중인 경우
+- git은 저장소 소유자와 실행 사용자가 다르면 `dubious ownership`으로 멈춤. 저장소 소유자가 `sudo`로 실행하면 통과함(git이 `SUDO_UID`를 봄). root로 직접 로그인했거나 다른 사용자가 `sudo`로 실행하면 저장소를 한 번 등록해야 함
+  ```sh
+  sudo git config --system --add safe.directory <저장소 절대 경로>
+  ```
+  - 경로는 git 오류에 찍힌 것을 그대로 씀. `--system`은 `HOME`과 무관하게 읽히지만 그 서버의 모든 사용자에게 적용됨
+  - 등록하면 그 저장소의 git 설정을 믿게 됨. 소유자를 믿을 수 있는 저장소만 등록하고 `'*'`는 쓰지 않음
 
 ## 쿠버네티스 Secret(로컬)
 

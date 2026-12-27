@@ -77,7 +77,7 @@ private_dir() {
 # 저장소 안의 대상은 git이 무시하는 경로만 받음
 # 심볼릭 링크를 풀고 -ef로 비교해 경로 표기가 달라도 저장소 안인지 알아냄
 require_ignored() {
-  local secret key var derive by dir rest rel
+  local secret key var derive by dir rest rel rc
   # 저장소가 아닌 복사본에는 커밋될 곳이 없음
   [ -e "$root/.git" ] || return 0
   while IFS='|' read -r secret key var derive by; do
@@ -98,8 +98,14 @@ require_ignored() {
       dir=${dir:-/}
     done
     [ "$dir" -ef "$root" ] || continue
-    git -C "$root" check-ignore -q -- "$rel$rest" ||
-      die "저장소 안인데 git이 무시하는 경로로 확인되지 않음: $out/$secret/$key"
+    rc=0
+    git -C "$root" check-ignore -q -- "$rel$rest" || rc=$?
+    # 1은 무시되지 않음. 그 밖은 git이 답하지 못한 것(소유자가 다른 저장소 등)
+    case $rc in
+      0) ;;
+      1) die "저장소 안인데 git이 무시하지 않는 경로: $out/$secret/$key" ;;
+      *) die "git이 실패해(종료 코드 $rc) 무시 여부를 확인하지 못함: $out/$secret/$key"$'\n'"위의 git 오류 확인. 저장소 소유자가 달라 거부되면 docs/design/secrets.md의 safe.directory 안내를 따름" ;;
+    esac
   done <<<"$entries"
 }
 
