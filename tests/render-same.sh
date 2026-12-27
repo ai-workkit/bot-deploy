@@ -495,6 +495,16 @@ def schema_rejects_server_config_override():
         for mount in mounts:
             rejected_lines(given(key, [mount]), [(f"{key}.0", reason)])
         rejected_lines(given(key, "x"), [(key, "want array")])
+    # 차트가 만드는 볼륨과 같은 이름의 볼륨은 그 볼륨의 내용을 바꿈. CA와 worker 인증서 이름만 받음
+    for owner, reason, names in (
+            (server, "value must be one of 'postgres-ca', 'worker-tls'", ()),
+            (tools, "value must be 'postgres-ca'", ("worker-tls",))):
+        key = f"{owner}.additionalVolumes"
+        for name in ("config", "dynamic-config", "shims", "internode-tls", "frontend-tls", "client-tls", "x", *names):
+            rejected_lines(given(key, [{"name": name, "emptyDir": {}}]), [(f"{key}.0.name", reason)])
+        rejected_lines(given(key, [{"emptyDir": {}}]), [(f"{key}.0", "missing property 'name'")])
+        rejected_lines(given(key, ["config"]), [(f"{key}.0", "want object")])
+        rejected_lines(given(key, "x"), [(key, "want array")])
     # 하위 차트가 만드는 인증서 마운트의 경로
     for section in ("internode", "frontend"):
         path = f"{server}.tls.{section}.mountPath"
@@ -507,7 +517,7 @@ def schema_rejects_server_config_override():
     for path, value, where in (
             (f"{server}.frontend.priorityClassName", "x\ny", f"{server}.frontend.priorityClassName"),
             (f"{tools}.temporalAddress", "x\ny", f"{tools}.temporalAddress"),
-            (f"{server}.additionalVolumes", [{"name": "x\ny"}], f"{server}.additionalVolumes.0.name"),
+            (f"{server}.additionalInitContainers", [{"name": "x\ny"}], f"{server}.additionalInitContainers.0.name"),
             ("temporal.schema.backoffLimit", "1\ny", "temporal.schema.backoffLimit"),
             ("temporal.nameOverride", "x\ny", "temporal.nameOverride")):
         rejected_lines(given(path, value), [(where, "does not match pattern")])

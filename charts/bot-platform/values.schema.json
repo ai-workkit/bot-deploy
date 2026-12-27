@@ -730,6 +730,20 @@
               "items": {
                 "$ref": "#/definitions/postgresCaMount"
               }
+            },
+            "additionalVolumes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "const": "postgres-ca"
+                  }
+                }
+              }
             }
           }
         },
@@ -808,6 +822,23 @@
                     }
                   }
                 ]
+              }
+            },
+            "additionalVolumes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "enum": [
+                      "postgres-ca",
+                      "worker-tls"
+                    ]
+                  }
+                }
               }
             },
             "internal-frontend": {
