@@ -240,6 +240,12 @@ def rejected_lines(args, wanted):
               f"stderr에 없음: {at(path)} {reason}\n{out.stderr}")
 
 
+def rejected_keys(args, key):
+    out = helm(*args)
+    check(out.returncode != 0, f"렌더링이 성공함: {' '.join(args)}")
+    check(f"invalid propertyName '{key}'" in out.stderr, f"stderr에 키 거부가 없음: {key}\n{out.stderr}")
+
+
 def render_company():
     render(*COMPANY)
 
@@ -521,6 +527,21 @@ def schema_rejects_server_config_override():
             ("temporal.schema.backoffLimit", "1\ny", "temporal.schema.backoffLimit"),
             ("temporal.nameOverride", "x\ny", "temporal.nameOverride")):
         rejected_lines(given(path, value), [(where, "does not match pattern")])
+    # 객체를 주면 키가 그대로 찍혀 키의 줄바꿈도 같음. 키 거부의 경로는 helm이 다르게 적어 사유만 봄
+    for path in (f"{server}.history.schedulerName", f"{tools}.temporalAddress"):
+        rejected_keys(given(path, {"x\ny": 1}), "x\\ny")
+    # 하위 차트가 템플릿으로 실행해 렌더링 중인 값을 바꿀 수 있는 Service annotations는 빈 객체만 받음
+    for path in (f"{server}.frontend.service.annotations", "temporal.web.service.annotations"):
+        rejected_lines(given(path, {"x": "y"}), [(path, "maxProperties")])
+    # Temporal보다 먼저 렌더링되는 하위 차트의 tpl은 함께 쓰는 .Release를 바꿀 수 있어 차트 기본값의 템플릿만 받음
+    template = "{{ 1 }}"
+    for path, value, where in (
+            ("langfuse.s3.allInOne.extraEnvironmentVars", {"X": template}, ".X"),
+            ("langfuse.redis.zz", [template], ".0"),
+            ("clickhouse-operator.controller.watchNamespaces", [template], ".0")):
+        rejected_lines(given(path, value), [(path + where, "value must be one of")])
+    for path in ("langfuse.redis.zz", "clickhouse-operator.controller.zz"):
+        rejected_keys(given(path, {template: 1}), template)
     # 같은 이름의 ConfigMap을 더하면 서버 설정 파일이 바뀜
     rejected_lines(given("temporal.extraObjects", ["x"]), [("temporal.extraObjects", "maxItems")])
     # 빈 값은 그대로 렌더링되고 서버의 설정 파일 경로는 차트가 정한 하나

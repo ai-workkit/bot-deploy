@@ -661,6 +661,11 @@
     },
     "clickhouse-operator": {
       "type": "object",
+      "allOf": [
+        {
+          "$ref": "#/definitions/noTemplate"
+        }
+      ],
       "required": [
         "manager"
       ],
@@ -1041,7 +1046,21 @@
               }
             },
             "frontend": {
-              "$ref": "#/definitions/temporalService"
+              "allOf": [
+                {
+                  "$ref": "#/definitions/temporalService"
+                }
+              ],
+              "properties": {
+                "service": {
+                  "type": "object",
+                  "properties": {
+                    "annotations": {
+                      "$ref": "#/definitions/emptyObject"
+                    }
+                  }
+                }
+              }
             },
             "history": {
               "$ref": "#/definitions/temporalService"
@@ -1142,6 +1161,9 @@
               "properties": {
                 "type": {
                   "const": "ClusterIP"
+                },
+                "annotations": {
+                  "$ref": "#/definitions/emptyObject"
                 }
               }
             }
@@ -1355,6 +1377,11 @@
     },
     "langfuse": {
       "type": "object",
+      "allOf": [
+        {
+          "$ref": "#/definitions/noTemplate"
+        }
+      ],
       "required": [
         "langfuse",
         "postgresql",
@@ -2344,6 +2371,10 @@
         }
       }
     },
+    "emptyObject": {
+      "type": "object",
+      "maxProperties": 0
+    },
     "emptyList": {
       "type": "array",
       "maxItems": 0
@@ -2355,8 +2386,40 @@
         "readOnly": true
       }
     },
+    "noTemplate": {
+      "if": {
+        "type": "string",
+        "pattern": "\\{\\{"
+      },
+      "then": {
+        "enum": [
+          "{{ include \"seaweedfs.cluster.masterAddress\" . }}",
+          "{{ include \"seaweedfs.cluster.filerAddress\" . }}",
+          "podAntiAffinity:\n  requiredDuringSchedulingIgnoredDuringExecution:\n    - labelSelector:\n        matchLabels:\n          app.kubernetes.io/name: {{ template \"seaweedfs.name\" . }}\n          app.kubernetes.io/instance: {{ .Release.Name }}\n          app.kubernetes.io/component: master\n      topologyKey: kubernetes.io/hostname\n",
+          "podAntiAffinity:\n  requiredDuringSchedulingIgnoredDuringExecution:\n    - labelSelector:\n        matchLabels:\n          app.kubernetes.io/name: {{ template \"seaweedfs.name\" . }}\n          app.kubernetes.io/instance: {{ .Release.Name }}\n          app.kubernetes.io/component: {{ $volumeName }}\n      topologyKey: kubernetes.io/hostname\n",
+          "podAntiAffinity:\n  requiredDuringSchedulingIgnoredDuringExecution:\n    - labelSelector:\n        matchLabels:\n          app.kubernetes.io/name: {{ template \"seaweedfs.name\" . }}\n          app.kubernetes.io/instance: {{ .Release.Name }}\n          app.kubernetes.io/component: filer\n      topologyKey: kubernetes.io/hostname\n",
+          "podAntiAffinity:\n  requiredDuringSchedulingIgnoredDuringExecution:\n    - labelSelector:\n        matchLabels:\n          app.kubernetes.io/name: {{ template \"seaweedfs.name\" . }}\n          app.kubernetes.io/instance: {{ .Release.Name }}\n          app.kubernetes.io/component: admin\n      topologyKey: kubernetes.io/hostname\n",
+          "podAntiAffinity:\n  requiredDuringSchedulingIgnoredDuringExecution:\n    - labelSelector:\n        matchLabels:\n          app.kubernetes.io/name: {{ template \"seaweedfs.name\" . }}\n          app.kubernetes.io/instance: {{ .Release.Name }}\n          app.kubernetes.io/component: worker\n      topologyKey: kubernetes.io/hostname\n",
+          "podAntiAffinity:\n  requiredDuringSchedulingIgnoredDuringExecution:\n    - labelSelector:\n        matchLabels:\n          app.kubernetes.io/name: {{ template \"seaweedfs.name\" . }}\n          app.kubernetes.io/instance: {{ .Release.Name }}\n          app.kubernetes.io/component: seaweedfs-all-in-one\n      topologyKey: kubernetes.io/hostname\n"
+        ]
+      },
+      "propertyNames": {
+        "not": {
+          "pattern": "\\{\\{"
+        }
+      },
+      "items": {
+        "$ref": "#/definitions/noTemplate"
+      },
+      "additionalProperties": {
+        "$ref": "#/definitions/noTemplate"
+      }
+    },
     "singleLine": {
       "pattern": "^[^\\r\\n\\x{85}\\x{2028}\\x{2029}]*$",
+      "propertyNames": {
+        "pattern": "^[^\\r\\n\\x{85}\\x{2028}\\x{2029}]*$"
+      },
       "items": {
         "$ref": "#/definitions/singleLine"
       },

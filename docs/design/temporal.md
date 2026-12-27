@@ -106,12 +106,16 @@ Temporal은 [연결 풀](postgres.md#연결-풀)을 거치지 않고 `temporal-p
 | `temporal.server.additionalVolumes` | 이름이 `postgres-ca`, `worker-tls`인 볼륨만 | 차트가 만든 볼륨과 같은 이름을 적으면 설정 파일 마운트가 가리키는 내용이 바뀔 수 있음 |
 | `temporal.admintools.additionalVolumes` | 이름이 `postgres-ca`인 볼륨만. 스키마 Job도 이 값을 씀 | 같음 |
 | `temporal.server.tls.{internode,frontend}.mountPath` | `const: /etc/temporal/tls/<구간>` | 인증서 Secret을 설정 파일 자리에 올릴 수 있음 |
-| `temporal` 아래 모든 문자열 값 | 줄바꿈 문자(CR, LF, U+0085, U+2028, U+2029) 거부 | 하위 차트가 여러 값을 따옴표 없이 넣어 줄바꿈 뒤에 `env`나 `envFrom`을 이어 붙일 수 있음 |
+| `temporal` 아래 모든 문자열 값과 객체의 키 | 줄바꿈 문자(CR, LF, U+0085, U+2028, U+2029) 거부 | 하위 차트가 여러 값을 따옴표 없이 넣어 줄바꿈 뒤에 `env`나 `envFrom`을 이어 붙일 수 있음 |
 | `temporal.extraObjects` | 빈 배열만 | 같은 이름의 ConfigMap을 더하면 설정 파일이 바뀜 |
+| `temporal.server.frontend.service.annotations`, `temporal.web.service.annotations` | 빈 객체만(`maxProperties: 0`) | 하위 차트가 템플릿으로 실행해 렌더링 중인 값을 바꿀 수 있음. 스키마 검사는 렌더링 전에 끝남 |
+| `langfuse`, `clickhouse-operator` 아래 모든 문자열 값과 객체의 키 | 템플릿 문법(`{{`)은 차트 기본값과 같은 문자열만 | 이 차트들은 Temporal보다 먼저 `tpl`을 실행하고 `.Release`는 모든 하위 차트가 함께 씀 |
 
 - 환경 변수가 필요한 작업은 그 자리의 `maxItems: 0`을 `items`의 `name` `enum`으로 바꾸고 `valueFrom`은 계속 거부. 마운트나 볼륨이 필요한 작업은 그 항목만 허용 목록에 더함
 - 1.33.0 서버 이미지는 `TEMPORAL_SERVER_CONFIG_FILE_PATH`가 가리키는 파일을 읽는 것을 Docker로 확인. 같은 이름이 두 번 있을 때 뒤의 값이 적용되는지는 쿠버네티스에서 돌려 보지 못함
 - `additionalInitContainers`는 다른 컨테이너를 더할 뿐 서버 컨테이너의 환경 변수와 마운트를 바꾸지 못해 그대로 둠
+- 하위 차트 버전을 올려 템플릿이 든 기본값이 바뀌면 렌더링이 실패함. `definitions.noTemplate`의 `enum`을 새 기본값에 맞춤
+- Service annotation이 필요한 작업은 `maxProperties: 0`을 키의 허용 목록으로 바꾸고 값의 `{{`는 계속 거부
 - Compose의 서버 환경 변수와 마운트는 `compose` 파일에 고정돼 있고 값 파일 입력이 없음
 
 ### 인증서 교체
