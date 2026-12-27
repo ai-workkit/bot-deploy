@@ -240,6 +240,12 @@ def rejected_lines(args, wanted):
               f"stderr에 없음: {at(path)} {reason}\n{out.stderr}")
 
 
+def rejected_keys(args, key):
+    out = helm(*args)
+    check(out.returncode != 0, f"렌더링이 성공함: {' '.join(args)}")
+    check(f"invalid propertyName '{key}'" in out.stderr, f"stderr에 키 거부가 없음: {key}\n{out.stderr}")
+
+
 def render_company():
     render(*COMPANY)
 
@@ -466,6 +472,90 @@ def schema_rejects_web_host_verification_bypass():
     check(address in pod["containers"][0]["env"], f"지정한 주소가 없음: {pod['containers'][0]['env']}")
 
 
+def schema_rejects_server_config_override():
+    server, tools = "temporal.server", "temporal.admintools"
+    services = [f"{server}.{s}" for s in ("frontend", "history", "matching", "worker")]
+
+    def given(path, value):
+        return [*LOCAL, "--set-json", f"{path}={json.dumps(value)}"]
+
+    # 진입점과 로더가 읽는 변수도 있어 허용 목록으로 둠. 지금 필요한 이름이 없어 빈 배열만 받음
+    for owner in (server, *services, tools):
+        env = f"{owner}.additionalEnv"
+        for name in ("TEMPORAL_SERVER_CONFIG_FILE_PATH", "TEMPORAL_ROOT", "ARBITRARY_X"):
+            rejected_lines(given(env, [{"name": name, "value": "x"}]), [(env, "maxItems")])
+        rejected_lines(given(env, "x"), [(env, "want array")])
+    # Secret과 ConfigMap의 환경 변수는 스키마가 볼 수 없음
+    for owner in (server, tools):
+        for key in ("additionalEnvSecretName", "additionalEnvConfigMapName"):
+            rejected_lines([*LOCAL, "--set", f"{owner}.{key}=x"], [(f"{owner}.{key}", "value must be ''")])
+    # 차트가 넣은 CA와 worker 인증서 마운트만 받음
+    ca = {"name": "postgres-ca", "mountPath": "/etc/temporal/tls/postgres", "readOnly": True}
+    worker = {"name": "worker-tls", "mountPath": "/etc/temporal/tls/worker", "readOnly": True}
+    config = "/etc/temporal/config"
+    for owner, reason, mounts in (
+            (server, "'anyOf' failed", [{**ca, "mountPath": config}, {**worker, "mountPath": config},
+                                        {**ca, "subPath": "ca.crt"}, {"name": "x", "mountPath": config}]),
+            (tools, "'const' failed", [{**ca, "mountPath": config}, worker])):
+        key = f"{owner}.additionalVolumeMounts"
+        for mount in mounts:
+            rejected_lines(given(key, [mount]), [(f"{key}.0", reason)])
+        rejected_lines(given(key, "x"), [(key, "want array")])
+    # 차트가 만드는 볼륨과 같은 이름의 볼륨은 그 볼륨의 내용을 바꿈. CA와 worker 인증서 이름만 받음
+    for owner, reason, names in (
+            (server, "value must be one of 'postgres-ca', 'worker-tls'", ()),
+            (tools, "value must be 'postgres-ca'", ("worker-tls",))):
+        key = f"{owner}.additionalVolumes"
+        for name in ("config", "dynamic-config", "shims", "internode-tls", "frontend-tls", "client-tls", "x", *names):
+            rejected_lines(given(key, [{"name": name, "emptyDir": {}}]), [(f"{key}.0.name", reason)])
+        rejected_lines(given(key, [{"emptyDir": {}}]), [(f"{key}.0", "missing property 'name'")])
+        rejected_lines(given(key, ["config"]), [(f"{key}.0", "want object")])
+        rejected_lines(given(key, "x"), [(key, "want array")])
+    # 하위 차트가 만드는 인증서 마운트의 경로
+    for section in ("internode", "frontend"):
+        path = f"{server}.tls.{section}.mountPath"
+        rejected_lines([*LOCAL, "--set", f"{path}={config}"],
+                       [(path, f"value must be '/etc/temporal/tls/{section}'")])
+    # 하위 차트는 여러 값을 따옴표 없이 넣어, 줄바꿈 뒤에 env나 envFrom을 이어 붙일 수 있음
+    for newline in ("\n", "\r", "\u0085", "\u2028", "\u2029"):
+        rejected_lines(given(f"{server}.schedulerName", f"x{newline}y"),
+                       [(f"{server}.schedulerName", "does not match pattern")])
+    for path, value, where in (
+            (f"{server}.frontend.priorityClassName", "x\ny", f"{server}.frontend.priorityClassName"),
+            (f"{tools}.temporalAddress", "x\ny", f"{tools}.temporalAddress"),
+            (f"{server}.additionalInitContainers", [{"name": "x\ny"}], f"{server}.additionalInitContainers.0.name"),
+            ("temporal.schema.backoffLimit", "1\ny", "temporal.schema.backoffLimit"),
+            ("temporal.nameOverride", "x\ny", "temporal.nameOverride")):
+        rejected_lines(given(path, value), [(where, "does not match pattern")])
+    # 다른 하위 차트의 임의 매니페스트로도 같은 ConfigMap을 더할 수 있음
+    for path in ("langfuse.extraManifests", "clickhouse-operator.extraManifests", "opensearch.extraObjects",
+                 "otel-collector.extraManifests"):
+        rejected_lines(given(path, ["x"]), [(path, "maxItems")])
+    # 객체를 주면 키가 그대로 찍혀 키의 줄바꿈도 같음. 키 거부의 경로는 helm이 다르게 적어 사유만 봄
+    for path in (f"{server}.history.schedulerName", f"{tools}.temporalAddress"):
+        rejected_keys(given(path, {"x\ny": 1}), "x\\ny")
+    # 하위 차트가 템플릿으로 실행해 렌더링 중인 값을 바꿀 수 있는 Service annotations는 빈 객체만 받음
+    for path in (f"{server}.frontend.service.annotations", "temporal.web.service.annotations"):
+        rejected_lines(given(path, {"x": "y"}), [(path, "maxProperties")])
+    # Temporal보다 먼저 렌더링되는 하위 차트의 tpl은 함께 쓰는 .Release를 바꿀 수 있어 차트 기본값의 템플릿만 받음
+    template = "{{ 1 }}"
+    for path, value, where in (
+            ("langfuse.s3.allInOne.extraEnvironmentVars", {"X": template}, ".X"),
+            ("langfuse.redis.zz", [template], ".0"),
+            ("clickhouse-operator.controller.watchNamespaces", [template], ".0")):
+        rejected_lines(given(path, value), [(path + where, "value must be one of")])
+    for path in ("langfuse.redis.zz", "clickhouse-operator.controller.zz"):
+        rejected_keys(given(path, {template: 1}), template)
+    # 같은 이름의 ConfigMap을 더하면 서버 설정 파일이 바뀜
+    rejected_lines(given("temporal.extraObjects", ["x"]), [("temporal.extraObjects", "maxItems")])
+    # 빈 값은 그대로 렌더링되고 서버의 설정 파일 경로는 차트가 정한 하나
+    docs = render(*given(f"{server}.additionalEnv", []))
+    for service in ("frontend", "history", "matching", "worker"):
+        env = docs[f"Deployment/bot-platform-temporal-{service}"]["spec"]["template"]["spec"]["containers"][0]["env"]
+        paths = [e["value"] for e in env if e["name"] == "TEMPORAL_SERVER_CONFIG_FILE_PATH"]
+        check(paths == ["/etc/temporal/config/config_template.yaml"], f"{service}의 설정 파일 경로: {paths}")
+
+
 def schema_rejects_two_instances():
     paths = [f"postgres.clusters.{c}.instances" for c in CLUSTERS]
     rejected_lines(sets("--set", [(p, 2) for p in paths]), [(p, "value must be one of 1, 3") for p in paths])
@@ -492,7 +582,7 @@ TESTS = [
     schema_rejects_proxy_credentials, schema_rejects_malformed_size, schema_rejects_malformed_retention,
     schema_rejects_mtls_off, schema_rejects_raw_temporal_tls, schema_rejects_authorization_bypass,
     schema_rejects_two_instances, schema_rejects_unknown_platform_key, private_values_ignored,
-    schema_rejects_web_host_verification_bypass,
+    schema_rejects_web_host_verification_bypass, schema_rejects_server_config_override,
 ]
 failed = 0
 for test in TESTS:

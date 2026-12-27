@@ -661,6 +661,11 @@
     },
     "clickhouse-operator": {
       "type": "object",
+      "allOf": [
+        {
+          "$ref": "#/definitions/noTemplate"
+        }
+      ],
       "required": [
         "manager"
       ],
@@ -669,7 +674,9 @@
         "certManager": true,
         "controller": true,
         "crd": true,
-        "extraManifests": true,
+        "extraManifests": {
+          "$ref": "#/definitions/emptyList"
+        },
         "global": true,
         "manager": {
           "type": "object",
@@ -692,6 +699,11 @@
     },
     "temporal": {
       "type": "object",
+      "allOf": [
+        {
+          "$ref": "#/definitions/singleLine"
+        }
+      ],
       "required": [
         "server",
         "admintools",
@@ -710,11 +722,43 @@
           "properties": {
             "image": {
               "$ref": "#/definitions/image"
+            },
+            "additionalEnv": {
+              "$ref": "#/definitions/emptyList"
+            },
+            "additionalEnvSecretName": {
+              "const": ""
+            },
+            "additionalEnvConfigMapName": {
+              "const": ""
+            },
+            "additionalVolumeMounts": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/postgresCaMount"
+              }
+            },
+            "additionalVolumes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "const": "postgres-ca"
+                  }
+                }
+              }
             }
           }
         },
         "debug": true,
-        "extraObjects": true,
+        "extraObjects": {
+          "type": "array",
+          "maxItems": 0
+        },
         "fullnameOverride": true,
         "global": true,
         "imagePullSecrets": true,
@@ -759,6 +803,49 @@
               },
               "patternProperties": {
                 "(?i)^(system\\.disableStreamingAuthorizer|system\\.enableCrossNamespaceCommands|frontend\\.enableTokenNamespaceEnforcement|frontend\\.exposeAuthorizerErrors)$": false
+              }
+            },
+            "additionalEnv": {
+              "$ref": "#/definitions/emptyList"
+            },
+            "additionalEnvSecretName": {
+              "const": ""
+            },
+            "additionalEnvConfigMapName": {
+              "const": ""
+            },
+            "additionalVolumeMounts": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "#/definitions/postgresCaMount"
+                  },
+                  {
+                    "const": {
+                      "name": "worker-tls",
+                      "mountPath": "/etc/temporal/tls/worker",
+                      "readOnly": true
+                    }
+                  }
+                ]
+              }
+            },
+            "additionalVolumes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "enum": [
+                      "postgres-ca",
+                      "worker-tls"
+                    ]
+                  }
+                }
               }
             },
             "internal-frontend": {
@@ -924,6 +1011,9 @@
                     "secretName": {
                       "const": "temporal-internode-tls"
                     },
+                    "mountPath": {
+                      "const": "/etc/temporal/tls/internode"
+                    },
                     "serverName": {
                       "$ref": "#/definitions/name"
                     }
@@ -947,6 +1037,9 @@
                     "secretName": {
                       "$ref": "#/definitions/name"
                     },
+                    "mountPath": {
+                      "const": "/etc/temporal/tls/frontend"
+                    },
                     "serverName": {
                       "$ref": "#/definitions/name"
                     }
@@ -955,7 +1048,21 @@
               }
             },
             "frontend": {
-              "$ref": "#/definitions/temporalService"
+              "allOf": [
+                {
+                  "$ref": "#/definitions/temporalService"
+                }
+              ],
+              "properties": {
+                "service": {
+                  "type": "object",
+                  "properties": {
+                    "annotations": {
+                      "$ref": "#/definitions/emptyObject"
+                    }
+                  }
+                }
+              }
             },
             "history": {
               "$ref": "#/definitions/temporalService"
@@ -1056,6 +1163,9 @@
               "properties": {
                 "type": {
                   "const": "ClusterIP"
+                },
+                "annotations": {
+                  "$ref": "#/definitions/emptyObject"
                 }
               }
             }
@@ -1199,7 +1309,9 @@
         "extraContainers": true,
         "extraEnvs": true,
         "extraEnvsFrom": true,
-        "extraManifests": true,
+        "extraManifests": {
+          "$ref": "#/definitions/emptyList"
+        },
         "extraVolumeMounts": true,
         "extraVolumes": true,
         "fullnameOverride": true,
@@ -1269,6 +1381,11 @@
     },
     "langfuse": {
       "type": "object",
+      "allOf": [
+        {
+          "$ref": "#/definitions/noTemplate"
+        }
+      ],
       "required": [
         "langfuse",
         "postgresql",
@@ -1317,7 +1434,9 @@
             }
           }
         },
-        "extraManifests": true,
+        "extraManifests": {
+          "$ref": "#/definitions/emptyList"
+        },
         "fullnameOverride": true,
         "global": true,
         "langfuse": {
@@ -1578,7 +1697,9 @@
         "extraContainers": true,
         "extraEnvs": true,
         "extraInitContainers": true,
-        "extraObjects": true,
+        "extraObjects": {
+          "$ref": "#/definitions/emptyList"
+        },
         "extraVolumeMounts": true,
         "extraVolumes": true,
         "fsGroup": true,
@@ -2252,7 +2373,66 @@
       "properties": {
         "podDisruptionBudget": {
           "$ref": "#/definitions/temporalPdb"
+        },
+        "additionalEnv": {
+          "$ref": "#/definitions/emptyList"
         }
+      }
+    },
+    "emptyObject": {
+      "type": "object",
+      "maxProperties": 0
+    },
+    "emptyList": {
+      "type": "array",
+      "maxItems": 0
+    },
+    "postgresCaMount": {
+      "const": {
+        "name": "postgres-ca",
+        "mountPath": "/etc/temporal/tls/postgres",
+        "readOnly": true
+      }
+    },
+    "noTemplate": {
+      "if": {
+        "type": "string",
+        "pattern": "\\{\\{"
+      },
+      "then": {
+        "enum": [
+          "{{ include \"seaweedfs.cluster.masterAddress\" . }}",
+          "{{ include \"seaweedfs.cluster.filerAddress\" . }}",
+          "podAntiAffinity:\n  requiredDuringSchedulingIgnoredDuringExecution:\n    - labelSelector:\n        matchLabels:\n          app.kubernetes.io/name: {{ template \"seaweedfs.name\" . }}\n          app.kubernetes.io/instance: {{ .Release.Name }}\n          app.kubernetes.io/component: master\n      topologyKey: kubernetes.io/hostname\n",
+          "podAntiAffinity:\n  requiredDuringSchedulingIgnoredDuringExecution:\n    - labelSelector:\n        matchLabels:\n          app.kubernetes.io/name: {{ template \"seaweedfs.name\" . }}\n          app.kubernetes.io/instance: {{ .Release.Name }}\n          app.kubernetes.io/component: {{ $volumeName }}\n      topologyKey: kubernetes.io/hostname\n",
+          "podAntiAffinity:\n  requiredDuringSchedulingIgnoredDuringExecution:\n    - labelSelector:\n        matchLabels:\n          app.kubernetes.io/name: {{ template \"seaweedfs.name\" . }}\n          app.kubernetes.io/instance: {{ .Release.Name }}\n          app.kubernetes.io/component: filer\n      topologyKey: kubernetes.io/hostname\n",
+          "podAntiAffinity:\n  requiredDuringSchedulingIgnoredDuringExecution:\n    - labelSelector:\n        matchLabels:\n          app.kubernetes.io/name: {{ template \"seaweedfs.name\" . }}\n          app.kubernetes.io/instance: {{ .Release.Name }}\n          app.kubernetes.io/component: admin\n      topologyKey: kubernetes.io/hostname\n",
+          "podAntiAffinity:\n  requiredDuringSchedulingIgnoredDuringExecution:\n    - labelSelector:\n        matchLabels:\n          app.kubernetes.io/name: {{ template \"seaweedfs.name\" . }}\n          app.kubernetes.io/instance: {{ .Release.Name }}\n          app.kubernetes.io/component: worker\n      topologyKey: kubernetes.io/hostname\n",
+          "podAntiAffinity:\n  requiredDuringSchedulingIgnoredDuringExecution:\n    - labelSelector:\n        matchLabels:\n          app.kubernetes.io/name: {{ template \"seaweedfs.name\" . }}\n          app.kubernetes.io/instance: {{ .Release.Name }}\n          app.kubernetes.io/component: seaweedfs-all-in-one\n      topologyKey: kubernetes.io/hostname\n"
+        ]
+      },
+      "propertyNames": {
+        "not": {
+          "pattern": "\\{\\{"
+        }
+      },
+      "items": {
+        "$ref": "#/definitions/noTemplate"
+      },
+      "additionalProperties": {
+        "$ref": "#/definitions/noTemplate"
+      }
+    },
+    "singleLine": {
+      "pattern": "^[^\\r\\n\\x{85}\\x{2028}\\x{2029}]*$",
+      "propertyNames": {
+        "pattern": "^[^\\r\\n\\x{85}\\x{2028}\\x{2029}]*$"
+      },
+      "items": {
+        "$ref": "#/definitions/singleLine"
+      },
+      "additionalProperties": {
+        "$ref": "#/definitions/singleLine"
       }
     },
     "certificate": {
