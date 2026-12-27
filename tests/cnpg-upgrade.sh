@@ -93,6 +93,9 @@ comparison_reports_rows_and_extensions() {
   changed '없어진 확장 runtime|pgaudit' '/^ext/d' || return 1
   changed '확장 runtime|pgaudit 17.2, 이미지의 버전 18.1' 's/18.1|18.1/17.2|18.1/' || return 1
   changed '대조한 표가 없음' '/^rows/d' || return 1
+  changed '서버 버전이 없는 기록' '/^server/d' || return 1
+  sed '/^server/d' "$before" >"$tmp/changed"
+  refused '서버 버전이 없는 기록' upgrade compare "$tmp/changed" "$after" || return 1
   : >"$tmp/changed"
   refused '비어 있는 기록' upgrade compare "$before" "$tmp/changed" || return 1
 
@@ -120,6 +123,9 @@ case "$1 $2" in
     [[ "$db $sql" != ${STUB_FAIL-*} ]] || exit 3
     case "$sql" in
       *server_version_num*) echo 'server|17|17.12' ;;
+      *to_char*) echo '2026-01-02 03:04:05.000000+00:00' ;;
+      *pg_walfile_name*) echo 000000010000000000000001 ;;
+      *last_archived_wal*) echo t ;;
       *pg_database*) printf '%s\n' langfuse postgres runtime ;;
       *relkind*) echo "rows|$db|public.items|1" ;;
     esac ;;
@@ -161,6 +167,7 @@ SH
   attempt '대기 데이터센터의 클러스터라' "$major" '.spec.replica = {"self": "remote", "primary": "main"}' || return 1
   attempt "" "$first" '.spec.replica = {"self": "remote", "primary": "main"}' || return 1
   attempt "" "$major" '.spec.replica = {"self": "main", "primary": "main"}' || return 1
+  attempt "이미 $minor" "$minor" . || return 1
   attempt '메이저는 내릴 수 없음' "${minor/:17./:16.}" . || return 1
   attempt '이미지' "${minor%@*}" . || return 1
 }
@@ -201,6 +208,44 @@ incomplete_record_stops_upgrade() {
   for fail in 'langfuse *relkind*' 'postgres *relkind*' 'runtime *relkind*'; do
     refused '후 상태를 기록하지 못해' run_with "$fail" finish "$pg" "$stub/finish" || return 1
   done
+}
+
+# 아래 셋은 앞 두 단계의 가짜 kubectl, 클러스터 상태, run_with, finish용 기록을 씀
+finish_is_refused_until_every_instance_is_ready() {
+  local stub="$tmp/stub" file expr
+  for file in cluster pods; do cp "$stub/$file.json" "$stub/$file.ready" || return 1; done
+
+  # refused_finish <cluster|pods> <그 JSON에 할 yq>
+  refused_finish() {
+    old=$first yq -p=json -o=json "$2" "$stub/$1.ready" >"$stub/$1.json" || return 1
+    rm -f "$stub/finish.after"
+    refused '준비된 상태가 아님' run_with none finish "$pg" "$stub/finish" || return 1
+    [ ! -s "$stub/calls" ] || { echo "$2: 멈추지 않고 더 진행함"; cat "$stub/calls"; return 1; }
+    cp "$stub/$1.ready" "$stub/$1.json"
+  }
+  for expr in '.status.phase = "Upgrading Postgres major version"' '.status.readyInstances = 2' \
+    '.status.image = strenv(old)'; do
+    refused_finish cluster "$expr" || return 1
+  done
+  refused_finish pods '.items += [{"spec": {"containers": [{"name": "postgres", "image": strenv(old)}]}}]'
+}
+
+start_does_not_overwrite_record() {
+  local stub="$tmp/stub"
+  echo '앞선 업그레이드의 기록' >"$stub/kept"
+  refused "이미 있는 파일: $stub/kept" run_with none start "$pg" "$first" "$stub/kept" || return 1
+  [ ! -s "$stub/calls" ] || { echo "기록 파일이 있는데 더 진행함"; cat "$stub/calls"; return 1; }
+  [ "$(cat "$stub/kept")" = '앞선 업그레이드의 기록' ] || { echo "기록 파일을 덮어씀"; return 1; }
+}
+
+# 17에서 18로 올리면 백업 보관 폴더와 복제가 읽는 폴더가 함께 새 메이저로 바뀜
+major_start_moves_to_new_archive_folder() {
+  local stub="$tmp/stub" got
+  rm -f "$stub/record"
+  run_with none start "$pg" "$repository:18.9-standard@${major##*@}" "$stub/record" >"$tmp/out" 2>&1
+  got=$(grep '^patch cluster' "$stub/calls" | grep -o '"serverName":"[^"]*"' | sort | uniq -c | tr -s ' ')
+  [ "$got" = ' 2 "serverName":"runtime-pg-18"' ] ||
+    { echo "보관 폴더가 다름"; cat "$tmp/out" "$stub/calls"; return 1; }
 }
 
 # --- kind 리허설
@@ -535,6 +580,9 @@ step archive_folder_follows_major
 step comparison_reports_rows_and_extensions
 step upgrade_stops_without_recent_backup
 step incomplete_record_stops_upgrade
+step finish_is_refused_until_every_instance_is_ready
+step start_does_not_overwrite_record
+step major_start_moves_to_new_archive_folder
 if [ "$mode" = render ]; then
   echo "${run}개 실행, 0개 실패. 클러스터 테스트는 돌리지 않음(render)"
   exit 0
