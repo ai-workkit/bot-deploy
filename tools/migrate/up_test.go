@@ -41,13 +41,20 @@ func newDB(t *testing.T) testDB {
 	name := "test_" + strings.ToLower(rand.Text())
 	d.exec(admin, "CREATE DATABASE "+name)
 	t.Cleanup(func() {
-		if _, err := admin.Exec(context.Background(), "DROP DATABASE "+name+" WITH (FORCE)"); err != nil {
+		if err := dropDB(admin, name); err != nil {
 			t.Error(err)
 		}
 	})
 	t.Setenv("PGDATABASE", name)
 	d.conn = d.connect()
 	return d
+}
+
+// dropDB는 테스트 DB를 지움. WITH (FORCE)는 그 DB에서 도는 autovacuum에 신호를 보낼 권한이 없어 실패함.
+// FORCE가 없으면 서버가 autovacuum을 직접 끝내고 닫히는 중인 연결을 5초까지 기다림
+func dropDB(admin *pgx.Conn, name string) error {
+	_, err := admin.Exec(context.Background(), "DROP DATABASE IF EXISTS "+name)
+	return err
 }
 
 func (d testDB) connect() *pgx.Conn {
@@ -422,6 +429,101 @@ func TestUp_RejectsIndexOnOtherTable(t *testing.T) {
 		"-- bot-migrate: no-transaction\nCREATE INDEX CONCURRENTLY IF NOT EXISTS taken ON items (note);"),
 		"items에 유효한 인덱스 taken가 없음")
 	d.applied("1")
+}
+
+// indexStep은 items_note를 만드는 no-transaction 파일
+func indexStep(statement string) string {
+	return "-- bot-migrate: no-transaction\nCREATE " + statement
+}
+
+func TestUp_RejectsIndexWithOtherDefinition(t *testing.T) {
+	const same = "INDEX CONCURRENTLY IF NOT EXISTS items_note ON items (note)"
+	for _, tt := range []struct{ name, existing, file string }{
+		{"열", "INDEX items_note ON items (id)", same},
+		{"고유가 아님", "INDEX items_note ON items (note)", "UNIQUE " + same},
+		{"고유임", "UNIQUE INDEX items_note ON items (note)", same},
+		{"방식", "INDEX items_note ON items USING hash (note)", same},
+		{"조건", "INDEX items_note ON items (note) WHERE id > 1", same + " WHERE id > 2"},
+		{"식", "INDEX items_note ON items (lower(note))", "INDEX CONCURRENTLY IF NOT EXISTS items_note ON items (upper(note))"},
+		{"포함 열", "INDEX items_note ON items (note) INCLUDE (id)", same},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			d := newDB(t)
+			d.fails("v1", numbered(t, items+"CREATE "+tt.existing+";", indexStep(tt.file)),
+				"0002_step.sql: public.items의 인덱스 items_note가 파일의 정의와 다름")
+			d.applied("1")
+		})
+	}
+}
+
+// 인덱스를 만들고 기록하기 전에 끝난 실행은 다시 돌면 기록만 남김
+func TestUp_RecordsExistingIndexWithSameDefinition(t *testing.T) {
+	d := newDB(t)
+	const definition = "(lower(items.note), id DESC) WHERE items.note <> ''"
+	// 대조에 쓴 임시 표가 남으면 같은 표의 둘째 파일이 실패함
+	d.succeeds("v1", numbered(t,
+		items+"CREATE UNIQUE INDEX items_note ON items "+definition+"; CREATE INDEX items_id ON items (id);",
+		indexStep("UNIQUE INDEX CONCURRENTLY IF NOT EXISTS Items_Note ON public.items "+definition+";"),
+		indexStep("INDEX CONCURRENTLY IF NOT EXISTS items_id ON public.items(id)")))
+	d.applied("1,2,3")
+	d.expect("SELECT count(*) FROM pg_class WHERE relname = 'items'", "1")
+}
+
+// 정의를 대조할 때도 문장은 하나만 서버에 보냄
+func TestUp_ExistingIndexFileTakesOneStatement(t *testing.T) {
+	d := newDB(t)
+	d.fails("v1", numbered(t, items+"CREATE INDEX items_note ON items (note);",
+		indexStep("INDEX CONCURRENTLY IF NOT EXISTS items_note ON items (note); COMMIT; DROP TABLE items;")),
+		"cannot insert multiple commands into a prepared statement")
+	d.applied("1")
+	d.expect(columnExists("note"), "1")
+}
+
+// 이름을 이어 붙인 설정 변경은 파일을 읽을 때 걸리지 않아 실행 뒤의 값으로 거부함
+func TestUp_RejectsTimeoutChangedAtRuntime(t *testing.T) {
+	const lock, statement = "'lock_' || 'timeout'", "'statement_' || 'timeout'"
+	for _, tt := range []struct{ name, sql string }{
+		{"lock", "SELECT set_config(" + lock + ", '0', false);"},
+		{"statement", "SELECT set_config(" + statement + ", '0', false);"},
+		{"트랜잭션 안에서만", "SELECT set_config(" + lock + ", '1h', true);"},
+		{"동적 SET", "DO $$ BEGIN EXECUTE 'SET lock_time' || 'out = 0'; END $$;"},
+		{"같은 이름의 함수로 가림", "CREATE FUNCTION public.current_setting(text) RETURNS text LANGUAGE sql " +
+			"AS $$ SELECT CASE WHEN $1 LIKE 'lock%' THEN '5s' ELSE '30s' END $$;" +
+			"SET search_path = public, pg_catalog; SELECT set_config(" + lock + ", '0', false);"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			d := newDB(t)
+			d.fails("v1", numbered(t, items, "CREATE TABLE later (id int); "+tt.sql),
+				"0002_step.sql: 파일이 시간 상한을 바꿈")
+			d.applied("1")
+			d.expect("SELECT to_regclass('later') IS NULL", "true")
+		})
+	}
+}
+
+// 돌고 있는 파일의 30초는 파일 안에서 설정을 바꿨다가 되돌려도 그대로임
+func TestUp_StatementTimeoutSurvivesRestoredSetting(t *testing.T) {
+	d := newDB(t)
+	const name = "set_config('statement_' || 'timeout', "
+	d.fails("v1", numbered(t, "SELECT "+name+"'0', false); SELECT pg_sleep(40); SELECT "+name+"'30s', false);"),
+		"canceling statement due to statement timeout (SQLSTATE 57014)")
+	d.applied("")
+}
+
+// 테스트 DB에서 autovacuum이 도는 중에도 정리 단계가 지움
+func TestNewDB_DropsDuringAutovacuum(t *testing.T) {
+	d := newDB(t)
+	name := d.query("SELECT current_database()")
+	d.exec(d.conn, "CREATE TABLE slow (id int) WITH (autovacuum_vacuum_threshold = 0, autovacuum_vacuum_scale_factor = 0,"+
+		" autovacuum_vacuum_cost_delay = 100, autovacuum_vacuum_cost_limit = 1)")
+	d.exec(d.conn, "INSERT INTO slow SELECT generate_series(1, 200000)")
+	d.exec(d.conn, "DELETE FROM slow")
+	d.eventually("SELECT count(*) > 0 FROM pg_stat_progress_vacuum WHERE datname = current_database()")
+	d.conn.Close(context.Background())
+	t.Setenv("PGDATABASE", "postgres")
+	if err := dropDB(d.connect(), name); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestUp_IndexFileTakesOneStatement(t *testing.T) {

@@ -72,6 +72,9 @@
 | Job 전체(`activeDeadlineSeconds`) | 20분 | 설치 명령의 `--timeout 20m`과 같음 |
 
 - 값은 도구의 상수. 환경 변수나 값 파일로 바꾸지 못하고 SQL 파일에 두 설정 이름이 있으면 거부
+- 이름을 이어 붙인 `set_config`나 동적 `SET`은 위 검사를 지남. 트랜잭션 파일은 실행 뒤 같은 트랜잭션에서 두 값을 다시 읽어 5초, 30초가 아니면 롤백
+- 파일 안에서 `lock_timeout`을 늘렸다가 되돌리면 이 확인에 걸리지 않음. 돌고 있는 파일의 `statement_timeout` 30초는 파일 안에서 설정을 바꿔도 그대로라 잠금 대기도 30초를 넘지 않음
+- `no-transaction` 파일은 실행 뒤에 다시 읽지 않음. 인덱스 식의 함수가 바꾼 설정은 인덱스를 만든 뒤 서버가 되돌림(PostgreSQL 18.7에서 확인)
 - `lock_timeout`은 잠금마다 따로 셈([PostgreSQL 문서](https://www.postgresql.org/docs/18/runtime-config-client.html#GUC-LOCK-TIMEOUT)). 표 여럿을 한 파일에서 바꾸면 파일 상한 30초가 전체를 막음
 - 두 상한은 접속할 때 세션 기본값으로 줌. 파일마다 `RESET ALL`로 시작해 앞 파일이 바꾼 설정(`search_path` 등)이 다음 파일에 남지 않음
 - 도구 안에서 재시도하지 않음. Argo CD는 `retry`(5번)가, Helm과 Compose는 사람이 다시 실행
@@ -199,6 +202,12 @@ SELECT n.nspname || '.' || c.relname, coalesce(a.attname, ''),
 1. 같은 이름의 무효 인덱스(`pg_index.indisvalid`가 거짓)가 있으면 `DROP INDEX CONCURRENTLY`. 앞 실행이 잠금 상한에 걸리면 무효 인덱스가 남고 `IF NOT EXISTS`가 그것을 있는 것으로 봄(시제품 확인)
 2. `statement_timeout`을 15분으로 바꾸고 확장 프로토콜로 문장 하나를 보냄. 문장이 둘이면 서버가 거부(시제품 확인)
 3. 그 표에 만든 인덱스가 있고 유효한지 확인하고 기록 추가. 기록 직전에 죽으면 다음 실행이 `IF NOT EXISTS`로 지나가고 기록만 남김
+
+`CREATE INDEX` 파일을 실행하기 전에 같은 이름의 유효한 인덱스가 그 표에 있으면 정의를 대조함. `IF NOT EXISTS`는 정의가 달라도 지나가기 때문
+
+- 한 트랜잭션에서 표와 이름이 같은 빈 임시 표를 `LIKE`로 만들고 파일의 문장에서 `CONCURRENTLY IF NOT EXISTS`를 빼 인덱스를 만든 뒤 롤백
+- 고유 여부와 `pg_get_indexdef`의 `USING`부터를 비교. 다르면 기록하지 않고 실패
+- 문장에 `public.items.note`처럼 스키마까지 적은 열 참조가 있으면 임시 표에서 만들지 못해 실패함. 열 이름이나 `items.note`로 씀. 인덱스가 없어 새로 만드는 실행에는 해당 없음
 
 ### 값(`charts/bot-platform/values.yaml`)
 
@@ -452,6 +461,8 @@ MIGRATE_RELEASE=next migrate up -dir migrations
 | 서비스가 쓰는 열 삭제 | `지금 서비스가 쓰는 열 삭제: <표.열>` | 같음 |
 | 잠금 5초 초과 | `canceling statement due to lock timeout (SQLSTATE 55P03)` | 같음. 다시 실행하면 이어서 적용 |
 | 파일 30초 초과 | `canceling statement due to statement timeout (SQLSTATE 57014)` | 같음 |
+| 같은 이름의 인덱스가 정의가 다름 | `<표>의 인덱스 <이름>가 파일의 정의와 다름` | 기록하지 않음. 이름을 바꾼 새 이미지로 다시 배포 |
+| 파일이 실행 중에 시간 상한을 바꿈 | `파일이 시간 상한을 바꿈` | 그 파일은 롤백 |
 | 같은 이름의 인덱스가 다른 표에 있음 | `<표>에 유효한 인덱스 <이름>가 없음` | 기록하지 않음. 이름을 바꾼 새 이미지로 다시 배포 |
 | 인덱스 파일 실패 | 위 두 메시지 | 무효 인덱스가 남고 다음 실행이 지움 |
 | 다른 마이그레이션이 2분 넘게 돎 | `다른 마이그레이션이 끝나지 않음` | 아무것도 적용하지 않음 |
@@ -474,6 +485,9 @@ MIGRATE_RELEASE=next migrate up -dir migrations
 | `lock_timeout` 5초 | 세션 설정에서 삭제하거나 10초로 변경 | `TestUp_LockTimeout`, `compose_lock_contention_keeps_old_service` |
 | 시간 상한을 바꾸는 파일 거부 | 해당 검사 삭제 | `TestLoad_RejectsTimeoutSetting` |
 | `statement_timeout` 30초 | 세션 설정에서 삭제 | `TestUp_StatementTimeout` |
+| 실행 중에 바꾼 시간 상한 거부 | 실행 뒤 확인 삭제. 두 값의 비교와 `pg_catalog` 지정 각각 | `TestUp_RejectsTimeoutChangedAtRuntime` |
+| 정의가 다른 같은 이름의 인덱스 거부 | 대조 삭제. 고유 여부 비교 삭제 | `TestUp_RejectsIndexWithOtherDefinition` |
+| 대조할 때 문장 하나만 전송 | 단순 프로토콜로 전송 | `TestUp_ExistingIndexFileTakesOneStatement` |
 | 열 삭제를 한 번에 하는 마이그레이션 거부(지시문 없음) | 카탈로그 비교 삭제 | `TestUp_RejectsUndeclaredChange` |
 | 같은 거부(확장과 축소가 한 배포) | `after`의 `release` 비교 삭제 | `TestUp_RejectsContractInSameRelease` |
 | 같은 거부(서비스가 쓰는 열) | 기본값 없는 `NOT NULL` 검사 삭제. 적용 직전과 실행 시작 때의 열을 보는 두 조건 각각 | `TestUp_RejectsDropOfRequiredColumn` |
@@ -506,6 +520,9 @@ MIGRATE_RELEASE=next migrate up -dir migrations
 | `TestUp_ErrorHidesPasswordAndDetail` | 틀린 비밀번호와 고유 제약 위반의 출력에 비밀번호와 행의 값이 없음 |
 | `TestUp_RequiresEnvironment` | 여덟 키를 하나씩 비우면 종료 코드 2 |
 | `TestUp_TimeoutsPerFile` | 인덱스 파일은 15분, 그다음 파일은 다시 30초와 5초. 앞 파일이 바꾼 `search_path`가 남지 않음 |
+| `TestUp_RecordsExistingIndexWithSameDefinition` | 정의가 같은 인덱스가 있으면 기록만 남기고 임시 표가 남지 않음 |
+| `TestUp_StatementTimeoutSurvivesRestoredSetting` | 파일 안에서 상한을 풀었다가 되돌려도 30초에 끝남 |
+| `TestNewDB_DropsDuringAutovacuum` | 테스트 DB에서 autovacuum이 돌아도 정리 단계가 지움 |
 | `TestUp_GivesUpWaiting` | 다른 마이그레이션이 끝나지 않으면 상한 뒤에 실패 |
 | `TestUp_RejectsIndexOnOtherTable`, `TestUp_IndexFileTakesOneStatement` | 다른 표의 같은 이름 인덱스, 문장이 둘인 인덱스 파일을 거부 |
 | `TestReadConfig_IgnoresOtherSettings`, `TestReadConfig_RejectsEmptyPassword` | `PGPASSWORD`, `PGOPTIONS`를 쓰지 않음. 빈 비밀번호 파일 거부 |
@@ -529,7 +546,7 @@ MIGRATE_RELEASE=next migrate up -dir migrations
 
 - 단위 테스트는 `go test -race ./tools/migrate/...`로 돌고 DB가 필요 없음. DB 테스트는 `integration` 빌드 태그를 붙이고 `tests/migrate.sh`가 Postgres 컨테이너를 띄워 실행. 접속 정보가 없으면 건너뛰지 않고 실패
 - `tests/migrate.sh`의 순서: 렌더링 검사 → DB 테스트 → Compose 시나리오. `docker`, `helm`, `yq`, `python3`, `go`, `openssl`이 없으면 2로 끝남
-- Postgres는 `versions.yaml`의 `postgresql` 이미지. superuser가 아닌 `CREATEDB` 역할로 접속하고 테스트마다 DB를 새로 만듦. 포트는 `127.0.0.1`에 자동 배정
+- Postgres는 `versions.yaml`의 `postgresql` 이미지. superuser가 아닌 `CREATEDB` 역할로 접속하고 테스트마다 DB를 새로 만듦. 정리할 때는 `WITH (FORCE)` 없이 지움. `FORCE`는 이 역할이 autovacuum에 신호를 보내지 못해 `permission denied to terminate process`로 실패함. `autovacuum_naptime`은 1초. 포트는 `127.0.0.1`에 자동 배정
 - Compose 시나리오는 `compose/`의 사본에서 돎. 사본의 `include`를 `postgres.yaml`과 `migrate.yaml`로 줄이고, `runtime-pg`와 그 의존 서비스(`pgbackrest-files`, `backup-relay`)만 남기고, `migrate.yaml`을 예시 서비스로 바꿔 사본의 `deploy.sh`를 실행. `deploy.sh`에 테스트용 인자를 두지 않음
 - 프로젝트 이름은 셸의 `COMPOSE_PROJECT_NAME`으로 따로 줌. 끝나면 이 프로젝트의 컨테이너와 볼륨, 만든 이미지만 지움
 - 비밀값과 인증서는 배포와 같은 `local/secrets.sh files`와 `compose/tls/certs.sh issue`로 만듦. kind의 Postgres는 WAL 아카이브를 끔(pgBackRest 없음)
