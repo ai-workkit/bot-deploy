@@ -561,19 +561,24 @@ SH
     compose/deploy.sh env/local.env "$work/common.env" "$work/$p.env"
 }
 
-# 승격한 서버에서 새 버전을 배포함. 백업 컨테이너의 경보는 남음
+# 승격한 서버에서 새 버전을 배포함. 두 번 실행함. 처음에 컨테이너를 다시 만들면 백업 컨테이너의 경보가 처음부터 다시 셈
 deploy_succeeds_after_promotion() {
+  local n
   slice_keeping b "$promoted" || return 1
-  until_ok 240 backup_unhealthy b || fail "승격한 서버의 백업 컨테이너가 unhealthy가 아님" || return 1
-  health_says b '동기 대기 없음' || { ops b health; fail "unhealthy의 이유가 다름"; return; }
-  deploy b "$work/slice.yaml" >"$work/out" 2>&1 || { cat "$work/out"; fail "승격한 서버에서 배포가 실패함"; return; }
-  [ "$(dc b ps --format '{{.Health}}' pgbouncer)" = healthy ] || fail "PgBouncer가 정상이 아님" || return 1
+  for n in 1 2; do
+    until_ok 240 backup_unhealthy b || fail "승격한 서버의 백업 컨테이너가 unhealthy가 아님" || return 1
+    health_says b '동기 대기 없음' || { ops b health; fail "unhealthy의 이유가 다름"; return; }
+    deploy b "$work/slice.yaml" >"$work/out" 2>&1 || { cat "$work/out"; fail "승격한 서버에서 ${n}번째 배포가 실패함"; return; }
+    [ "$(dc b ps --format '{{.Health}}' pgbouncer)" = healthy ] || fail "PgBouncer가 정상이 아님" || return 1
+  done
+  # 경보는 그대로 남음
   health_says b '동기 대기 없음' || fail "경보가 사라짐"
 }
 
 # 앱이 뜨지 않으면 백업 경보와 상관없이 배포가 실패함
 deploy_fails_when_app_does_not_start() {
   local rc=0
+  slice_keeping b "$promoted" || return 1
   IMAGE=$(image postgresql) yq -n '.services.broken-app = {"image": strenv(IMAGE), "entrypoint": ["sleep", "600"],
     "healthcheck": {"test": ["CMD", "false"], "interval": "1s", "retries": 3}}' >"$work/broken.yaml" || return 1
   deploy b "$work/slice.yaml" "$work/broken.yaml" >"$work/out" 2>&1 && rc=1
