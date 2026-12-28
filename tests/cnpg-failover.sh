@@ -589,6 +589,158 @@ primary_node_isolation_promotes_without_loss() {
   rejoined "$old"
 }
 
+# runbook_sh <파일> <## 제목>: 그 절의 sh 블록. 리허설이 런북에 적힌 명령을 그대로 실행함
+runbook_sh() {
+  awk -v want="## $2" '
+    /^```/ { if (inside && code) { code = 0 } else if (inside && $0 == "```sh") { code = 1 } next }
+    !code && /^## / { inside = ($0 == want); if (inside) found = 1; next }
+    code { print }
+    END { exit !found }' "$1"
+}
+
+bypass=docs/runbooks/postgres/plugin-bypass.md
+
+# 떼는 명령을 가짜 k로 실행. 대기 데이터센터는 떼지 않고, 남겨 둔 파일은 덮어쓰지 않음
+runbook_detach_is_guarded() {
+  local dir=$tmp/detach
+  runbook_sh "$bypass" "2. 플러그인을 떼고 승격" | sed '/^until /,$d' >"$tmp/detach.sh" || return 1
+  cat >"$tmp/stub.sh" <<'STUB'
+pg=runtime-pg
+primary() { echo runtime-pg-1; }
+k() {
+  case "$*" in
+    *'{.spec.plugins}'*) printf '%s' "$PLUGINS" ;;
+    *'{.spec.replica.self}'*) printf '%s' "$SELF" ;;
+    *'{.spec.replica.primary}'*) printf '%s' "$MAIN" ;;
+    'patch '*) echo "$*" >>patched ;;
+  esac
+}
+. "$1"
+STUB
+  # detach <plugins> <self> <primary>
+  detach() {
+    (cd "$dir" && PLUGINS=$1 SELF=$2 MAIN=$3 bash "$tmp/stub.sh" "$tmp/detach.sh" >/dev/null)
+  }
+  fresh() { rm -rf "${dir:?}" && mkdir "$dir"; }
+
+  fresh && detach '[{"name":"a"}]' '' '' || return 1
+  grep -qF '"plugins":null,"replica":null,"externalClusters":null' "$dir/patched" || { echo "떼지 않음"; return 1; }
+  [ "$(cat "$dir/runtime-pg-detached.json")" = '{"spec":{"plugins":[{"name":"a"}],"replica":null,"externalClusters":null}}' ] ||
+    { cat "$dir/runtime-pg-detached.json"; return 1; }
+  rm "$dir/patched"
+  detach '' '' '' || return 1
+  grep -qF '"name":"a"' "$dir/runtime-pg-detached.json" || { echo "다시 실행해 남겨 둔 값을 덮어씀"; return 1; }
+  # plugins만 다시 붙은 상태에서 다시 떼도 남긴 값은 그대로
+  detach '[{"name":"b"}]' '' '' || return 1
+  grep -qF '"name":"a"' "$dir/runtime-pg-detached.json" || { echo "plugins가 있을 때 남겨 둔 값을 덮어씀"; return 1; }
+  fresh || return 1
+  if detach '' '' '' || [ -e "$dir/patched" ] || [ -e "$dir/runtime-pg-detached.json" ]; then
+    echo "plugins가 없는데 바꿈"; return 1
+  fi
+  fresh || return 1
+  # 거부하는 갈래는 안내만 하고 끝나 종료 코드가 0
+  detach '[{"name":"a"}]' remote main || return 1
+  [ ! -e "$dir/patched" ] || { echo "대기 데이터센터에서 뗌"; return 1; }
+  echo '{}' >"$dir/runtime-pg-detached.json"
+  detach '[{"name":"a"}]' remote main || return 1
+  [ ! -e "$dir/patched" ] || { echo "남은 파일이 있으면 대기 데이터센터에서 뗌"; return 1; }
+}
+
+# run_runbook <## 제목>...: 「명령 준비」의 함수와 각 절의 명령을 한 셸에서 실행
+run_runbook() {
+  local section
+  {
+    printf 'set -e\n'
+    runbook_sh docs/runbooks/postgres/README.md "명령 준비" | sed -n '/^pg=/,/^sql() /p' | sed "s/^pg=.*/pg=$pg/"
+    for section in "$@"; do
+      runbook_sh "$bypass" "$section" || { echo "런북에 없는 절: $section" >&2; return 1; }
+    done
+  } >"$tmp/runbook.sh" || return 1
+  # 런북의 대기 반복이 끝나지 않으면 끊음
+  (cd "$tmp" && perl -e 'alarm shift; exec @ARGV' 900 bash runbook.sh)
+}
+
+plugin_ready() {
+  [ -n "$(k get deployment -l app.kubernetes.io/name=plugin-barman-cloud \
+    -o jsonpath='{.items[0].status.readyReplicas}')" ]
+}
+
+scale_plugin() { k scale deployment -l app.kubernetes.io/name=plugin-barman-cloud --replicas="$1" >/dev/null; }
+
+archived_count() { sql "$(status currentPrimary)" 'SELECT archived_count FROM pg_stat_archiver'; }
+
+archived_more_than() { [ "$(archived_count)" -gt "$1" ]; }
+
+sidecars() {
+  k get pod -l "cnpg.io/cluster=$pg,cnpg.io/podRole=instance" \
+    -o jsonpath='{range .items[*]}{.spec.initContainers[*].name}{"\n"}{end}' | grep -c plugin-barman-cloud
+}
+
+# 원격지 replica cluster를 켠 주 데이터센터의 모양. externalClusters도 플러그인을 씀(templates/pg-replica)
+add_replica_stanza() {
+  local site external=
+  for site in main remote; do
+    external="$external,{\"name\":\"$site\",\"plugin\":{\"name\":\"barman-cloud.cloudnative-pg.io\",\"parameters\":{\"barmanObjectName\":\"postgres-backup\",\"serverName\":\"$pg-$site\"}}}"
+  done
+  k patch cluster "$pg" --type=merge -p "{\"spec\":{\"replica\":{\"self\":\"main\",\"primary\":\"main\",\"source\":\"remote\"},\"externalClusters\":[${external#,}]}}"
+}
+
+# 값 순서와 무관한 spec의 세 값
+detachable_spec() {
+  k get cluster "$pg" -o json | yq -p=json -o=json -I0 '.spec | [.plugins, .replica, .externalClusters] | sort_keys(..)'
+}
+
+# 플러그인이 멈춘 채 주 서버를 잃으면 승격하지 않고, 런북대로 떼면 승격, 다시 붙이면 새 백업까지 됨
+plugin_down_runbook_promotes_and_backs_up() {
+  local old fault detached promoted count replicas before
+  add_replica_stanza >/dev/null || return 1
+  wait_until 300 "replica 설정 뒤 3인스턴스 정상" healthy || return 1
+  before=$(detachable_spec) || return 1
+  old=$(status currentPrimary)
+  replicas=$(k get deployment -l app.kubernetes.io/name=plugin-barman-cloud -o jsonpath='{.items[0].spec.replicas}')
+  scale_plugin 0 || return 1
+  wait_until 60 "플러그인 파드 종료" plugin_gone || return 1
+  fault=$(now_ms) || return 1
+  k delete pod "$old" --grace-period=1 --wait=false >/dev/null || return 1
+  sleep 90
+  [ "$(status currentPrimary)" = "$old" ] || { echo "플러그인 없이 자동 승격함. 런북의 전제가 바뀜"; return 1; }
+  echo "측정 플러그인 중단: 90초 동안 승격하지 않음($(status phase))"
+
+  detached=$(now_ms) || return 1
+  run_runbook "2. 플러그인을 떼고 승격" || return 1
+  promoted=$(now_ms) || return 1
+  [ "$(status currentPrimary)" != "$old" ] || return 1
+  wait_until 60 "쓰기 재개" confirmed_after "$promoted" || return 1
+  verify_commits "$(status currentPrimary)" || return 1
+  echo "측정 플러그인 떼고 승격: 장애 뒤 $(((detached - fault) / 1000))초에 뗌, 떼고 $(((promoted - detached) / 1000))초에 승격," \
+    "확인된 커밋 $(wc -l <"$tmp/confirmed" | tr -d ' ')건 유실 0건"
+  # 런북의 「잃는 것」: 뗀 동안에도 아카이브가 성공으로 세어짐
+  count=$(archived_count) || return 1
+  sql "$(status currentPrimary)" 'SELECT pg_switch_wal()' >/dev/null || return 1
+  wait_until 60 "뗀 동안의 아카이브 횟수 증가" archived_more_than "$count" || return 1
+  echo "측정 뗀 동안 사이드카가 있는 인스턴스: $(sidecars)"
+
+  scale_plugin "$replicas" || return 1
+  wait_until 180 "플러그인 준비" plugin_ready || return 1
+  run_runbook "3. 플러그인을 다시 붙이기" "4. 새 전체 백업" || return 1
+  echo "측정 다시 붙이고 새 백업: 장애 뒤 $((($(now_ms) - fault) / 1000))초"
+  wait_until 300 "3인스턴스 정상" healthy || return 1
+  [ "$(detachable_spec)" = "$before" ] || { echo "다시 붙인 값이 떼기 전과 다름: $(detachable_spec)"; return 1; }
+  [ "$(sidecars)" = 3 ] || { echo "사이드카가 다시 들어가지 않음"; return 1; }
+  k get backup -o json | yq -p=json -e '[.items[] | select((.metadata.name | test("-after-bypass-")) and
+    .status.phase == "completed")] | length == 1' >/dev/null || { echo "다시 붙인 뒤의 전체 백업이 없음"; return 1; }
+  k wait "cluster/$pg" --for=condition=ContinuousArchiving --timeout=180s || return 1
+  # 붙인 뒤에는 플러그인이 올려야만 아카이브 횟수가 늘어남
+  count=$(archived_count) || return 1
+  sql "$(status currentPrimary)" 'SELECT pg_switch_wal()' >/dev/null || return 1
+  wait_until 60 "붙인 뒤의 아카이브" archived_more_than "$count" || return 1
+  verify_commits "$(status currentPrimary)"
+}
+
+plugin_gone() {
+  [ -z "$(k get pod -l app.kubernetes.io/name=plugin-barman-cloud -o name)" ]
+}
+
 live_comparison_catches_deleted_row() {
   local primary id
   primary=$(status currentPrimary)
@@ -625,6 +777,7 @@ step() {
 step render_checks
 step comparison_reports_lost_commit
 step timeline_splits_promotion_time
+step runbook_detach_is_guarded
 if [ "$mode" = render ]; then
   echo "${run}개 실행, 0개 실패. 클러스터 테스트는 돌리지 않음(render)"
   exit 0
@@ -635,5 +788,6 @@ step commit_waits_without_standby
 step start_writer
 step primary_pod_delete_promotes_without_loss
 step primary_node_isolation_promotes_without_loss
+step plugin_down_runbook_promotes_and_backs_up
 step live_comparison_catches_deleted_row
 echo "${run}개 실행, 0개 실패"

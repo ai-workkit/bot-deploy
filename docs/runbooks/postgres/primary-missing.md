@@ -46,6 +46,7 @@ k delete pod -l app.kubernetes.io/name=cloudnative-pg
 
 - 노드가 모자라면 둘째 파드는 `Pending`으로 남음. 하나만 떠도 됨
 - 남은 대기에 정족수가 있으면 여기서 승격이 끝남. 주 서버가 바뀌었는지 `primary`로 확인
+- 플러그인이 끝내 준비되지 않으면 [플러그인을 떼고 승격](plugin-bypass.md). WAL 보관이 끊기므로 사람이 정함
 
 ### 3. 정족수 부족
 
