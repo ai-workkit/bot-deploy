@@ -19,7 +19,7 @@ services:
   langfuse-pg-backup: {environment: *peer}
 
   postgres-peer:
-    labels: {bot-platform.config: "86a1a2479d89"}
+    labels: {bot-platform.config: "1370da0c9e61"}
     image: docker.io/library/haproxy:3.4.10@sha256:83dffabaa2d52b0df01eb1c5bfb1e09e0264091324a9cdcc05bc2ea732b9d4ee
     environment:
       <<: *peer
