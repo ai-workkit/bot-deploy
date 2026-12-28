@@ -353,12 +353,15 @@ peer_answers() {
     'exec 3<>/dev/tcp/127.0.0.1/25432; printf "\0\0\0\10\4\322\26\57" >&3; head -c 1 <&3' 2>/dev/null)" = S ]
 }
 
+promoted='pgbackrest-files|backup-relay|postgres-peer|runtime-pg(-roles|-backup)?|ontology-pg(-roles)?|pgbouncer'
+
 # 처음 구성의 2번을 대기가 붙기 전에 다시 실행함. 백업 컨테이너가 unhealthy여도 성공해야 함
 first_install_command_reruns_without_standby() {
   local up rc=0
   up=$(sed -n '/^## 처음 만들기/,/^3\. /p' docs/runbooks/postgres-manual-promote.md | sed -n 's/^ *\(PG_INIT=allow dc up .*\)/\1/p')
   [ "$(wc -l <<<"$up")" -eq 2 ] || fail "런북 2번의 dc up 명령이 둘이 아님: $up" || return 1
-  slice_keeping a 'pgbackrest-files|backup-relay|postgres-peer|runtime-pg(-roles|-backup)?' || return 1
+  # 역할을 만드는 일회성 서비스는 기다리는 서비스(pgbouncer)가 있어야 종료 코드 0이 성공
+  slice_keeping a "$promoted" || return 1
   until_ok 240 backup_unhealthy a || fail "백업 컨테이너가 unhealthy가 아님" || return 1
   health_says a '동기 대기 없음' || { ops a health; fail "unhealthy의 이유가 다름"; return; }
   # 런북의 PG_INIT=allow. dc는 환경을 비우므로 env 파일로 줌
@@ -500,8 +503,6 @@ slice_keeping() {
   OUTSIDE=$outside yq -n '{"services": (strenv(OUTSIDE) | split("\n") | map({"key": ., "value": {"profiles": ["outside"]}}) | from_entries)}' \
     >"$work/slice.yaml"
 }
-
-promoted='pgbackrest-files|backup-relay|postgres-peer|runtime-pg(-roles|-backup)?|ontology-pg(-roles)?|pgbouncer'
 
 # 승격하고 2분쯤 지나면 백업 컨테이너가 unhealthy. 그때 런북 3단계의 명령이 성공해야 함
 # 전체 서비스를 올리지는 않음. 실행은 Postgres와 PgBouncer만 남기고, 명령이 고르는 서비스는 전체 구성과 대조함
