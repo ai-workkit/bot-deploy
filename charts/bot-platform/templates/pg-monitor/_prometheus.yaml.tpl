@@ -87,14 +87,36 @@ scrape_configs:
       - action: keep
         source_labels: [__name__]
         regex: "temporal_(activity|workflow_task)_schedule_to_start_latency_seconds_bucket|temporal_activity_execution_failed_total"
+  # 서버 컨테이너의 시작 시각. 서버는 자기 시작 시각을 내지 않아 kubelet에서 받음(alerts/temporal-tls.yaml)
+  - job_name: temporal-server-start
+    scrape_interval: 60s
+    scheme: https
+    metrics_path: /metrics/resource
+    # kubelet은 이 지표의 표본 시각에 시작 시각을 적음. 그대로 두면 오래된 표본으로 버려짐
+    honor_timestamps: false
+    authorization: {credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token}
+    tls_config: {ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt}
+    kubernetes_sd_configs: [{role: node}]
+    metric_relabel_configs:
+      - action: keep
+        source_labels: [__name__, namespace, container]
+        regex: "container_start_time_seconds;{{ .Release.Namespace }};temporal-(frontend|history|matching|worker)"
+      # 서버 지표의 instance와 같은 파드 이름
+      - {source_labels: [pod], target_label: instance}
+      - {target_label: __name__, replacement: bot_temporal_server_start_time_seconds}
   {{- end }}
   # 인증서의 만료 시각. templates/tls/alerts.yaml의 규칙이 읽음
   - job_name: cert-manager
     static_configs: [{targets: ["cert-manager.cert-manager.svc:9402"]}]
     metric_relabel_configs:
       - action: keep
-        source_labels: [__name__, namespace]
-        regex: "certmanager_certificate_expiration_timestamp_seconds;{{ .Release.Namespace }}"
+        source_labels: [__name__, namespace, name]
+        regex: "certmanager_certificate_expiration_timestamp_seconds;{{ .Release.Namespace }};.*\
+          |certmanager_certificate_not_before_timestamp_seconds;{{ .Release.Namespace }};temporal-internode-ca"
+      - source_labels: [__name__]
+        regex: certmanager_certificate_not_before_timestamp_seconds
+        target_label: __name__
+        replacement: bot_temporal_internode_ca_not_before_seconds
   # 볼륨 사용률은 Postgres가 내지 않아 kubelet에서 받음. kubelet 인증서를 클러스터 CA로 검증함
   - job_name: kubelet
     scrape_interval: 60s

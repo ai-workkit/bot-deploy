@@ -64,10 +64,15 @@ services:
         TEMPORAL_DEFAULT_STORE_PASSWORD="$$(cat /run/secrets/temporal-pg-app-password)"
         TEMPORAL_VISIBILITY_STORE_PASSWORD="$$TEMPORAL_DEFAULT_STORE_PASSWORD"
         export POD_IP TEMPORAL_DEFAULT_STORE_PASSWORD TEMPORAL_VISIBILITY_STORE_PASSWORD
+        # node-exporter가 읽는 이 서버의 시작 시각(alerts/temporal-tls.yaml). 쓰지 못해도 서버는 띄우고 지표 없음 경보에 맡김
+        start=/var/lib/bot-temporal-start/temporal-server.prom
+        { echo "bot_temporal_server_start_time_seconds{instance=\"temporal\"} $$(date +%s)" >"$$start.tmp" &&
+          mv "$$start.tmp" "$$start"; } || echo "시작 시각 지표를 쓰지 못함"
         exec /etc/temporal/entrypoint.sh
     configs:
       - {source: temporal-config, target: /etc/temporal/config/config_template.yaml}
       - {source: temporal-dynamic-config, target: /etc/temporal/dynamic_config/dynamic_config.yaml}
+    volumes: ["temporal-start:/var/lib/bot-temporal-start"]
     secrets:
       - temporal-pg-app-password
       - {source: temporal-internode-tls-crt, target: /etc/temporal/tls/internode/tls.crt}
@@ -83,6 +88,7 @@ services:
     depends_on:
       temporal-pg: {condition: service_healthy}
       temporal-schema: {condition: service_completed_successfully}
+      monitor-owner: {condition: service_completed_successfully}
     networks:
       data: {}
       app: {aliases: [bot-platform-temporal-frontend]}

@@ -46,3 +46,79 @@ tests:
         exp_alerts:
           - exp_labels: {severity: ticket}
             exp_annotations: {summary: "Temporal의 인증서 만료 지표가 15분 동안 없음"}
+
+  # internode CA가 서버보다 새것이면 울리고 그 서버를 다시 띄우면 풀림. 30분에 CA를 갱신하고 120분에 history-0만 다시 띄움
+  - interval: 1m
+    input_series:
+      - {series: 'bot_temporal_internode_ca_not_before_seconds{name="temporal-internode-ca"}', values: "50x29 1800x150"}
+      - {series: 'bot_temporal_server_start_time_seconds{instance="history-0",container="temporal-history"}', values: "100x119 7200x60"}
+      - {series: 'bot_temporal_server_start_time_seconds{instance="matching-0",container="temporal-matching"}', values: "100x180"}
+      - {series: 'certificates_expiring{instance="history-0"}', values: "0x180"}
+      - {series: 'certificates_expiring{instance="matching-0"}', values: "0x180"}
+    alert_rule_test:
+      - {eval_time: 29m, alertname: TemporalServerStartedBeforeInternodeCA, exp_alerts: []}
+      - {eval_time: 89m, alertname: TemporalServerStartedBeforeInternodeCA, exp_alerts: []}
+      - eval_time: 91m
+        alertname: TemporalServerStartedBeforeInternodeCA
+        exp_alerts:
+          - exp_labels: {severity: ticket, instance: history-0}
+            exp_annotations: {summary: "history-0: 지금의 internode CA가 나오기 전에 시작한 서버. 하나씩 다시 띄움"}
+          - exp_labels: {severity: ticket, instance: matching-0}
+            exp_annotations: {summary: "matching-0: 지금의 internode CA가 나오기 전에 시작한 서버. 하나씩 다시 띄움"}
+      - eval_time: 121m
+        alertname: TemporalServerStartedBeforeInternodeCA
+        exp_alerts:
+          - exp_labels: {severity: ticket, instance: matching-0}
+            exp_annotations: {summary: "matching-0: 지금의 internode CA가 나오기 전에 시작한 서버. 하나씩 다시 띄움"}
+      - {eval_time: 121m, alertname: TemporalInternodeCARestartMetricsMissing, exp_alerts: []}
+
+  # CA의 갱신 시각이 사라짐. 마지막 표본 뒤 5분까지는 값이 있는 것으로 봄
+  - interval: 1m
+    input_series:
+      - {series: 'bot_temporal_internode_ca_not_before_seconds', values: "50x10 _x60"}
+      - {series: 'bot_temporal_server_start_time_seconds{instance="temporal"}', values: "100x70"}
+    alert_rule_test:
+      - {eval_time: 25m, alertname: TemporalInternodeCARestartMetricsMissing, exp_alerts: []}
+      - eval_time: 35m
+        alertname: TemporalInternodeCARestartMetricsMissing
+        exp_alerts:
+          - exp_labels: {severity: ticket}
+            exp_annotations: {summary: "internode CA의 갱신 시각이나 서버의 시작 시각이 15분 동안 없음"}
+
+  # 발급되지 않은 인증서는 cert-manager가 0으로 냄. 그대로 비교하면 조용하므로 없는 것으로 봄
+  - interval: 1m
+    input_series:
+      - {series: 'bot_temporal_internode_ca_not_before_seconds', values: "0x30"}
+      - {series: 'bot_temporal_server_start_time_seconds{instance="temporal"}', values: "100x30"}
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: TemporalInternodeCARestartMetricsMissing
+        exp_alerts:
+          - exp_labels: {severity: ticket}
+            exp_annotations: {summary: "internode CA의 갱신 시각이나 서버의 시작 시각이 15분 동안 없음"}
+
+  # 서버의 시작 시각이 모두 없음
+  - interval: 1m
+    input_series:
+      - {series: 'bot_temporal_internode_ca_not_before_seconds', values: "50x30"}
+    alert_rule_test:
+      - {eval_time: 14m, alertname: TemporalInternodeCARestartMetricsMissing, exp_alerts: []}
+      - eval_time: 20m
+        alertname: TemporalInternodeCARestartMetricsMissing
+        exp_alerts:
+          - exp_labels: {severity: ticket}
+            exp_annotations: {summary: "internode CA의 갱신 시각이나 서버의 시작 시각이 15분 동안 없음"}
+
+  # 서버 가운데 하나만 시작 시각이 없음
+  - interval: 1m
+    input_series:
+      - {series: 'bot_temporal_internode_ca_not_before_seconds', values: "50x30"}
+      - {series: 'bot_temporal_server_start_time_seconds{instance="history-0"}', values: "100x30"}
+      - {series: 'certificates_expiring{instance="history-0"}', values: "0x30"}
+      - {series: 'certificates_expiring{instance="matching-0"}', values: "0x30"}
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: TemporalInternodeCARestartMetricsMissing
+        exp_alerts:
+          - exp_labels: {severity: ticket, instance: matching-0}
+            exp_annotations: {summary: "matching-0: internode CA의 갱신 시각이나 서버의 시작 시각이 15분 동안 없음"}

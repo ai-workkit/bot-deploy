@@ -145,7 +145,7 @@ Compose의 갱신 명령은 CA에 따라 다름
 | CA | 쿠버네티스 | Compose |
 |---|---|---|
 | 공통 | 발급자가 정함 | 새 CA와 키를 주고 `certs.sh issue`. internode 인증서는 그대로 |
-| internode 전용 | cert-manager가 만료 180일 전에 같은 키로 갱신. 옛 CA를 읽어 둔 서버도 새 CA가 서명한 인증서를 검증하므로 접속이 이어짐. 180일 안에 서버를 한 번 다시 띄움 | 만료(5년) 전에 `temporal-internode-ca.crt`와 `.key`를 지우고 위 갱신 명령, `temporal` 재시작 |
+| internode 전용 | cert-manager가 만료 180일 전에 같은 키로 갱신. 옛 CA를 읽어 둔 서버도 새 CA가 서명한 인증서를 검증하므로 접속이 이어짐. 180일 안에 서버를 한 번 다시 띄움([경보](#internode-ca를-갱신한-뒤의-재시작-경보)) | 만료(5년) 전에 `temporal-internode-ca.crt`와 `.key`를 지우고 위 갱신 명령, `temporal` 재시작 |
 
 ### 만료 경보
 
@@ -159,6 +159,25 @@ Compose의 갱신 명령은 CA에 따라 다름
 - 앞의 셋은 서버의 지표 `certificates_expiring`, `certificates_expired`를 봄. 서버는 internode, frontend, worker 인증서와 두 CA를 셈. 발급은 됐는데 서버가 읽지 못한 경우도 걸림. 규칙은 `alerts/temporal-tls.yaml`, 받은 뒤의 절차는 [런북](../runbooks/temporal/certificate-expiry.md)
 - 클라이언트 인증서는 서버의 지표에 없음. 쿠버네티스는 네 번째 규칙이 봄. Compose는 `certs.sh issue`가 서버 인증서와 함께 발급하므로 그 실행이 멈추면 앞의 셋이 울림
 - cert-manager는 네임스페이스 `cert-manager`에 같은 이름으로 설치한 것을 읽음(`charts/cert-manager-values.yaml`)
+
+### internode CA를 갱신한 뒤의 재시작 경보
+
+서버는 접속하는 쪽으로 쓰는 CA를 시작할 때만 읽음. 만료 지표는 파일에서 다시 읽은 CA를 세므로 옛 CA를 쥔 서버를 알리지 못함. CA가 나온 시각과 서버가 시작한 시각을 비교함.
+
+| 경보 | 조건 | 등급 | 대상 |
+|---|---|---|---|
+| `TemporalServerStartedBeforeInternodeCA` | 지금의 internode CA가 나오기 전에 시작한 서버, 1시간 | 티켓 | 둘 다 |
+| `TemporalInternodeCARestartMetricsMissing` | CA의 갱신 시각이나 서버의 시작 시각 없음(서버 하나만 빠진 것 포함), 15분 | 티켓 | 둘 다 |
+
+| 지표 | 쿠버네티스 | Compose |
+|---|---|---|
+| `bot_temporal_internode_ca_not_before_seconds` | cert-manager의 `certmanager_certificate_not_before_timestamp_seconds`(`temporal-internode-ca`) | `certs.sh issue`가 쓰는 `<디렉터리>/temporal-internode-ca.prom`. node-exporter가 읽음 |
+| `bot_temporal_server_start_time_seconds` | kubelet `/metrics/resource`의 `container_start_time_seconds`(서버 컨테이너) | `temporal` 컨테이너가 시작할 때 쓰는 파일. node-exporter가 읽음 |
+
+- 갱신하고 1시간 뒤에 울림. cert-manager가 만료 180일 전에 갱신하므로 다시 띄울 기간이 거의 그대로 남음. 미리 울려서 생기는 비용은 티켓 하나이고 늦으면 서비스 사이의 접속이 끊김. 1시간은 갱신과 같은 때의 배포를 넘기는 시간
+- Compose는 CA를 손으로 바꾸고 키도 새것이라 남는 기간이 없음. 바꾼 직후 다시 띄우는 절차를 빠뜨리면 1시간 뒤에 울림
+- 서버가 시작 시각 지표를 내지 않아(1.33.0에서 `/metrics`를 읽어 확인) 컨테이너 쪽에서 받음
+- 절차는 [런북](../runbooks/temporal/certificate-expiry.md#temporalserverstartedbeforeinternodeca)
 
 ### 교체 측정
 
@@ -178,7 +197,7 @@ Compose의 갱신 명령은 CA에 따라 다름
 
 - 공통 CA가 다른 곳에 같은 CN을 서명하면 그 주체의 권한을 얻음. 사내 CA를 쓸 때 [권한](#권한) 표의 CN은 이 플랫폼에만 발급하게 해야 함
 - internode 포트는 CA만 봄. `temporal-internode-tls`의 키나 전용 CA의 키를 읽은 쪽은 history와 matching에 직접 접속할 수 있음. CA 키는 쿠버네티스에서는 네임스페이스의 Secret `temporal-internode-ca`, Compose에서는 인증서 디렉터리의 `temporal-internode-ca.key`에 있음
-- cert-manager가 internode 전용 CA를 갱신한 뒤 180일 동안 서버를 한 번도 다시 띄우지 않으면 서비스 사이의 새 접속이 실패함. 만료 지표는 파일에서 다시 읽은 CA를 세므로 이 상태를 알리지 못함
+- cert-manager가 internode 전용 CA를 갱신한 뒤 180일 동안 서버를 한 번도 다시 띄우지 않으면 서비스 사이의 새 접속이 실패함. [재시작 경보](#internode-ca를-갱신한-뒤의-재시작-경보)는 알리기만 하고 다시 띄우는 것은 사람이 함
 - Codec Server는 frontend에 접속하지 않아 인증서를 만들지 않음([bot-runtime의 구현](https://github.com/bot-loop/bot-runtime/blob/main/cmd/codec-server/main.go) 확인). 접속이 생기면 `tls.certificates`에 더함
 
 ## 권한

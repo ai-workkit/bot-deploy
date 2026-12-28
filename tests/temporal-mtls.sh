@@ -474,6 +474,22 @@ compose_mismatched_files_are_not_loaded() {
     [ "$(served_serial temporal:7233 temporal-frontend /client/bot-worker-tls)" = "$serving" ] && flows_ok_after "$(($(last_ms) - 5000))" 3
 }
 mismatch_is_logged() { dc logs --no-log-prefix temporal 2>/dev/null | grep 'failed to load certificates' | grep -q 'private key does not match public key'; }
+compose_older_server_is_pending() { compose_has 'ALERTS{alertname="TemporalServerStartedBeforeInternodeCA",instance="temporal"}'; }
+compose_no_older_server() { local out; out=$(compose_query 'ALERTS{alertname="TemporalServerStartedBeforeInternodeCA"}') && [ -z "$out" ]; }
+# 런북대로 internode CA를 새로 만들면 경보가 나고 서버를 다시 띄우면 풀림. 키가 바뀌어 흐름을 끝낸 뒤에 함
+compose_restart_clears_internode_ca_alert() {
+  wait_until 90 "서버의 시작 시각이 CA보다 뒤" compose_has \
+    'bot_temporal_server_start_time_seconds{instance="temporal"} > on () group_left () bot_temporal_internode_ca_not_before_seconds' ||
+    { compose_query '{__name__=~"bot_temporal_.*|node_textfile.*"}'; return 1; }
+  compose_no_older_server || return 1
+  sleep 2
+  rm "$tmp"/secrets/temporal-internode-ca.crt "$tmp"/secrets/temporal-internode-ca.key || return 1
+  issue_again >"$tmp/issued" || { cat "$tmp/issued"; return 1; }
+  wait_until 120 "CA를 바꾼 뒤의 경보" compose_older_server_is_pending ||
+    { compose_query '{__name__=~"bot_temporal_.*|node_textfile.*"}'; return 1; }
+  dc restart temporal >/dev/null 2>&1 || return 1
+  wait_until 180 "다시 띄운 뒤의 해소" compose_no_older_server || { compose_query '{__name__=~"bot_temporal_.*"}'; return 1; }
+}
 compose_every_run_finished() {
   docker stop -t 60 "$project-flow" >/dev/null && [ "$(docker inspect -f '{{.State.ExitCode}}' "$project-flow")" = 0 ] && every_run_finished
 }
@@ -486,7 +502,7 @@ compose_tests() {
   frontend_ca=/client/temporal-frontend-tls/ca.crt internode_ca=/client/temporal-internode-tls/ca.crt
   scenario compose_starts compose_refuses_strangers compose_system_workflow_runs compose_expiring_certificates_are_counted \
     compose_flows_start compose_certificates_change_without_restart compose_system_workflow_runs_after_rotation compose_expiry_count_clears compose_mismatched_files_are_not_loaded \
-    compose_every_run_finished || { echo "--- 진단"; dc ps -a; dc logs --tail 30 temporal; }
+    compose_every_run_finished compose_restart_clears_internode_ca_alert || { echo "--- 진단"; dc ps -a; dc logs --tail 30 temporal; }
   docker rm -f "$project-flow" >/dev/null 2>&1
   dc down -v -t 1 --remove-orphans >/dev/null 2>&1
   rm -f "$tmp/test.env"
@@ -616,6 +632,10 @@ kind_starts() {
     "$tmp/company.yaml" >"$tmp/temporal.yaml"
   yq 'select(.metadata.name == "prometheus" or .metadata.name == "bot-platform-prometheus" or
     (.kind == "ConfigMap" and (.metadata.name | test("-alerts$"))))' "$tmp/company.yaml" >"$tmp/prometheus-all.yaml"
+  # kind의 kubelet은 스스로 서명한 인증서라 서버의 시작 시각을 받으려면 이 시험에서만 검증을 끔
+  yq -i '(select(.kind == "ConfigMap" and .metadata.name == "prometheus") | .data["prometheus.yaml"]) |=
+    (from_yaml | (.scrape_configs[] | select(.job_name == "temporal-server-start") | .tls_config) = {"insecure_skip_verify": true} | to_yaml)' \
+    "$tmp/prometheus-all.yaml" && grep -q insecure_skip_verify "$tmp/prometheus-all.yaml" || return 1
   apply_certificates "$tmp/pki.yaml" && apply_policies && apply_postgres &&
     k wait --for=condition=Ready pod/temporal-pg --timeout=180s || return 1
   k apply -f "$tmp/temporal.yaml" -f "$tmp/prometheus-all.yaml" >/dev/null &&
@@ -654,9 +674,16 @@ kind_prometheus_reads_expiry() {
   wait_until 60 "cert-manager의 만료 시각" kind_has \
     "min(certmanager_certificate_expiration_timestamp_seconds{namespace=\"$ns\",name=~\"temporal-.*|bot-.*\"}) - time() > 80 * 86400" ||
     { kind_query up; return 1; }
+  wait_until 180 "서버 파드 12개의 시작 시각과 internode CA의 갱신 시각" kind_has \
+    'count(bot_temporal_server_start_time_seconds) == 12 and on () count(bot_temporal_internode_ca_not_before_seconds) == 1' ||
+    { kind_query 'bot_temporal_server_start_time_seconds'; kind_query 'bot_temporal_internode_ca_not_before_seconds'; kind_query up; return 1; }
+  # 갱신 전에는 모든 서버가 CA보다 뒤에 시작함
+  kind_has 'count(bot_temporal_server_start_time_seconds > on () group_left () bot_temporal_internode_ca_not_before_seconds) == 12' ||
+    { kind_query 'bot_temporal_server_start_time_seconds - on () group_left () bot_temporal_internode_ca_not_before_seconds'; return 1; }
   local rules name
   rules=$(k exec prometheus-0 -c prometheus -- wget -q -O - http://127.0.0.1:9090/api/v1/rules) || return 1
-  for name in CertificateExpiresWithin14Days TemporalCertificateExpiresWithin14Days; do
+  for name in CertificateExpiresWithin14Days TemporalCertificateExpiresWithin14Days TemporalServerStartedBeforeInternodeCA \
+    TemporalInternodeCARestartMetricsMissing; do
     grep -qF "\"name\":\"$name\"" <<<"$rules" || { echo "Prometheus가 읽지 않은 규칙: $name"; return 1; }
   done
 }
@@ -695,6 +722,28 @@ server_pods() {
   k get pods -l 'app.kubernetes.io/name=temporal,app.kubernetes.io/component in (frontend,history,matching,worker)' \
     -o jsonpath='{range .items[*]}{.metadata.uid} {.status.containerStatuses[*].restartCount}{"\n"}{end}' | sort
 }
+# older_servers <수>: 지금의 internode CA보다 먼저 시작해 경보를 기다리는 서버가 그 수인지. 0이면 결과가 없음
+older_servers() {
+  local query='count(ALERTS{alertname="TemporalServerStartedBeforeInternodeCA"})'
+  if [ "$1" = 0 ]; then
+    local out
+    out=$(kind_query "$query") && [ -z "$out" ]
+  else
+    kind_has "$query == $1"
+  fi
+}
+# 런북의 절차대로 서비스를 하나씩 모두 다시 띄우면 풀림
+kind_restart_clears_internode_ca_alert() {
+  local service
+  # 앞 단계가 history, matching, worker의 파드 하나씩만 다시 띄움
+  wait_until 180 "남은 옛 서버 9개" older_servers 9 || { kind_query ALERTS; return 1; }
+  for service in history matching frontend worker; do
+    k rollout restart "deployment/bot-platform-temporal-$service" >/dev/null &&
+      k rollout status "deployment/bot-platform-temporal-$service" --timeout=300s || return 1
+  done
+  wait_until 180 "경보 해소" older_servers 0 || { kind_query ALERTS; return 1; }
+  wait_until 120 "다시 띄운 뒤의 진행" flows_ok_after "$(last_ms)" 20
+}
 # kubelet이 파일을 바꾸는 데 1분 남짓 걸려 파드마다 새 인증서를 읽는 때가 다름
 rotate() {
   local name before start
@@ -710,7 +759,10 @@ rotate() {
 }
 kind_first_rotation_keeps_workflows() { rotate "kind 첫 교체"; }
 # 서비스 사이 포트의 CA도 새로 발급함. 남은 서버는 옛 CA를 읽어 둔 채로 새 CA가 서명한 인증서를 검증함
-kind_second_rotation_keeps_workflows() { renew temporal-internode-ca && rotate "kind 두 번째 교체"; }
+kind_second_rotation_keeps_workflows() {
+  renew temporal-internode-ca && rotate "kind 두 번째 교체" &&
+    { wait_until 180 "CA보다 먼저 시작한 서버 12개" older_servers 12 || { kind_query ALERTS; return 1; }; }
+}
 # 새 파드는 새 인증서로 멤버십에 들어오고 남은 파드와 새로 접속함. worker는 새 인증서로 frontend에 접속함
 kind_new_pods_join_after_rotation() {
   local service pod
@@ -740,6 +792,7 @@ kind_tests() {
   frontend_ca=/tls/bot-worker-tls/ca.crt internode_ca=/tls/temporal-internode-tls/ca.crt
   scenario kind_starts kind_refuses_strangers kind_system_workflow_runs kind_prometheus_reads_expiry kind_flows_start kind_first_rotation_keeps_workflows \
     kind_second_rotation_keeps_workflows kind_new_pods_join_after_rotation \
+    kind_restart_clears_internode_ca_alert \
     kind_system_workflow_runs_after_rotation kind_every_run_finished || diagnose
 }
 
