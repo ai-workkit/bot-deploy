@@ -478,6 +478,9 @@ compose_older_server_is_pending() { compose_has 'ALERTS{alertname="TemporalServe
 compose_no_older_server() { local out; out=$(compose_query 'ALERTS{alertname="TemporalServerStartedBeforeInternodeCA"}') && [ -z "$out" ]; }
 # 런북대로 internode CA를 새로 만들면 경보가 나고 서버를 다시 띄우면 풀림. 키가 바뀌어 흐름을 끝낸 뒤에 함
 compose_restart_clears_internode_ca_alert() {
+  # 두 시각은 node-exporter의 파일로 모임. 앞 단계는 이 서비스를 띄우지 않음
+  dc up -d --wait --wait-timeout 120 --quiet-pull --pull "${PULL:-missing}" node-exporter >"$tmp/node-up" 2>&1 ||
+    { cat "$tmp/node-up"; return 1; }
   wait_until 90 "서버의 시작 시각이 CA보다 뒤" compose_has \
     'bot_temporal_server_start_time_seconds{instance="temporal"} > on () group_left () bot_temporal_internode_ca_not_before_seconds' ||
     { compose_query '{__name__=~"bot_temporal_.*|node_textfile.*"}'; return 1; }
