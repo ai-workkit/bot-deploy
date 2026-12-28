@@ -255,17 +255,21 @@ chart_refs_are_in_schema() {
 }
 
 schema_keys_are_read_by_chart() {
-  local s k
+  local s k refs none compose
   all_refs >"$tmp/all" || return 1
   while IFS=/ read -r s k; do
     grep -qxF "$s $k" "$tmp/all" && continue
     # 볼륨으로 통째로만 읽는 Secret은 키를 대조할 수 없음. 키를 골라 읽는 곳이 있으면 모든 키가 거기 있어야 함
     # seaweedfs_s3_config만 SeaweedFS가 볼륨으로 읽음
-    if grep -qxF "$s *" "$tmp/all" && { [ "$k" = seaweedfs_s3_config ] || ! grep "^$s " "$tmp/all" | grep -qv ' \*$'; }; then
-      continue
+    if grep -qxF "$s *" "$tmp/all"; then
+      refs=$(grep "^$s " "$tmp/all") || return 1
+      if [ "$k" = seaweedfs_s3_config ] || ! grep -qv ' \*$' <<<"$refs"; then
+        continue
+      fi
     fi
     # k8s: none은 쿠버네티스에서 쓰지 않는 값이라 Compose만 읽음
-    if schema_keys 'select(.k8s == "none")' | grep -qxF "$s/$k" && compose_refs | grep -qxF "$s/$k"; then
+    none=$(schema_keys 'select(.k8s == "none")') && compose=$(compose_refs) || return 1
+    if grep -qxF "$s/$k" <<<"$none" && grep -qxF "$s/$k" <<<"$compose"; then
       continue
     fi
     echo "차트가 읽지 않음: $s/$k"

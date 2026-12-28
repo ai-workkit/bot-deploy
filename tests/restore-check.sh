@@ -214,7 +214,8 @@ sql() { local c=$1 d=$2; shift 2; dc exec -T -u postgres "$c-pg" psql -XAtq -v O
 
 make_bucket() {
   docker exec "$id-s3" sh -c 'echo "s3.bucket.create --name pg-backup" | weed shell >/dev/null 2>&1
-    echo s3.bucket.list | weed shell 2>/dev/null | grep -q pg-backup'
+    buckets=$(echo s3.bucket.list | weed shell 2>/dev/null) || exit 1
+    case $buckets in *pg-backup*) ;; *) exit 1 ;; esac'
 }
 backed_up() {
   local c
@@ -444,8 +445,10 @@ killed_rehearsal_counts_as_failure() {
     dc logs --tail 30 restore-check
     return 1
   fi
+  local result
   no_leftovers && [ "$(docker inspect -f '{{.RestartCount}}' "$(dc ps -q restore-check)")" = 0 ] &&
-    dc exec -T restore-check cat /var/lib/restore-check/results/runtime.json | grep -q '끝나기 전에 프로세스가 멈춤'
+    result=$(dc exec -T restore-check cat /var/lib/restore-check/results/runtime.json) &&
+    grep -q '끝나기 전에 프로세스가 멈춤' <<<"$result"
 }
 
 # 운영 DB에는 읽기 전용 세션으로만 붙음
@@ -530,7 +533,9 @@ kind_account_cannot_touch_production() {
   [ "$(kr auth can-i create clusters.postgresql.cnpg.io --as "$account")" = yes ]
 }
 kind_results_reach_metrics() {
-  kr get configmap restore-check-results -o jsonpath='{.data.runtime}' | yq -p=json '.failures == 0 and .results[0].ok' | grep -qx true || return 1
+  local ok
+  ok=$(kr get configmap restore-check-results -o jsonpath='{.data.runtime}' | yq -p=json '.failures == 0 and .results[0].ok') &&
+    grep -qx true <<<"$ok" || return 1
   k port-forward deployment/restore-check 18080:8080 >/dev/null 2>&1 &
   local pid=$! code
   until_ok 90 kind_metric 'bot_platform_restore_check_duration_seconds{cluster="runtime-pg"} '
