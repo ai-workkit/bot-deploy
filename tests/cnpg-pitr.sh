@@ -277,10 +277,11 @@ stored() {
 }
 
 base_backup_and_wal_reach_the_store() {
+  local entries
   k wait "cluster/$pg" --for=condition=ContinuousArchiving --timeout=180s || return 1
   wait_until 300 "첫 기본 백업" backup_completed || return 1
-  stored "$server/base/" | grep -q . || { echo "저장소에 기본 백업이 없음"; return 1; }
-  stored "$server/wals/" | grep -q . || { echo "저장소에 WAL이 없음"; return 1; }
+  entries=$(stored "$server/base/") && grep -q . <<<"$entries" || { echo "저장소에 기본 백업이 없음"; return 1; }
+  entries=$(stored "$server/wals/") && grep -q . <<<"$entries" || { echo "저장소에 WAL이 없음"; return 1; }
 }
 
 backup_completed() {

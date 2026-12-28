@@ -214,12 +214,14 @@ compose_other_namespace_is_denied() { ns=ontology answers PermissionDenied bot-w
 # 서버는 지표를 모았다가 냄
 compose_denial_is_recorded() { wait_until 30 "거부 기록" denials_recorded >"$tmp/recorded" || { tail -n 40 "$tmp/recorded"; return 1; }; }
 denials_recorded() {
-  local role reason subject api
+  local role reason subject api lines
   dc exec -T temporal wget -qO- http://127.0.0.1:9090/metrics >"$tmp/metrics" && dc logs --no-color --no-log-prefix temporal >"$tmp/log" || return 1
   while read -r role reason subject api; do
-    grep '^authz_denied_requests{' "$tmp/metrics" | grep -F "reason=\"$reason\"" | grep -F "role=\"$role\"" | grep -qvE ' 0$' ||
+    lines=$(grep '^authz_denied_requests{' "$tmp/metrics" | grep -F "reason=\"$reason\"" | grep -F "role=\"$role\"") &&
+      grep -qvE ' 0$' <<<"$lines" ||
       { echo "지표에 없음: $role $reason"; grep '^authz_denied_requests' "$tmp/metrics"; return 1; }
-    grep -F 'Temporal API 요청 거부' "$tmp/log" | grep -F "\"subject\":\"$subject\"" | grep -F "\"reason\":\"$reason\"" | grep -qF "/$api\"" ||
+    lines=$(grep -F 'Temporal API 요청 거부' "$tmp/log" | grep -F "\"subject\":\"$subject\"" | grep -F "\"reason\":\"$reason\"") &&
+      grep -qF "/$api\"" <<<"$lines" ||
       { echo "로그에 없음: $subject $reason $api"; grep -F 'Temporal API 요청 거부' "$tmp/log"; return 1; }
   done <<'EOF'
 worker api_not_allowed bot-worker TerminateWorkflowExecution
@@ -246,7 +248,8 @@ compose_streaming_stays_authorized() {
   overlay=(-f "$tmp/dynamic-config.yaml")
   # Compose는 configs의 내용만 바뀌면 컨테이너를 다시 만들지 않음
   up --force-recreate || return 1
-  dc exec -T temporal cat /etc/temporal/dynamic_config/dynamic_config.yaml | grep -q disableStreamingAuthorizer ||
+  local config
+  config=$(dc exec -T temporal cat /etc/temporal/dynamic_config/dynamic_config.yaml) && grep -q disableStreamingAuthorizer <<<"$config" ||
     { echo "동적 설정이 바뀌지 않음"; return 1; }
   reflection_is_denied && answers OK bot-worker-tls system-info
 }

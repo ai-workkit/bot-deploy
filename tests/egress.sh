@@ -326,7 +326,7 @@ opens() {
 refuses() {
   local out
   out=$(at "$1" "tunnel $2 '$3' '${4:-}'" 2>&1 | tr -d '\0')
-  if ! head -1 <<<"$out" | grep -qE '^HTTP/1.1 (400|404)' || grep -q "$marker" <<<"$out"; then
+  if ! grep -qE '^HTTP/1.1 (400|404)' <<<"${out%%$'\n'*}" || grep -q "$marker" <<<"$out"; then
     echo "$1 → $2 → $3: 거부해야 함"
     echo "$out"
     return 1
@@ -381,7 +381,7 @@ plain_http_refused() {
   local out ok
   ok=$(hosts_of worker | head -1)
   out=$(at worker "{ printf 'GET http://$ok:443/ HTTP/1.1\r\nHost: $ok:443\r\n\r\n'; sleep 1; } | nc -w 5 egress-worker 3128" 2>&1)
-  if ! head -1 <<<"$out" | grep -q '^HTTP/1.1 404' || grep -q "$marker" <<<"$out"; then
+  if ! grep -q '^HTTP/1.1 404' <<<"${out%%$'\n'*}" || grep -q "$marker" <<<"$out"; then
     echo "$out"
     return 1
   fi

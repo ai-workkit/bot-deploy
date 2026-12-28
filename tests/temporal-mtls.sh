@@ -473,7 +473,11 @@ compose_mismatched_files_are_not_loaded() {
   wait_until 30 "읽기 실패 기록" mismatch_is_logged &&
     [ "$(served_serial temporal:7233 temporal-frontend /client/bot-worker-tls)" = "$serving" ] && flows_ok_after "$(($(last_ms) - 5000))" 3
 }
-mismatch_is_logged() { dc logs --no-log-prefix temporal 2>/dev/null | grep 'failed to load certificates' | grep -q 'private key does not match public key'; }
+mismatch_is_logged() {
+  local log lines
+  log=$(dc logs --no-log-prefix temporal 2>/dev/null) && lines=$(grep 'failed to load certificates' <<<"$log") &&
+    grep -q 'private key does not match public key' <<<"$lines"
+}
 compose_older_server_is_pending() { compose_has 'ALERTS{alertname="TemporalServerStartedBeforeInternodeCA",instance="temporal"}'; }
 compose_no_older_server() { local out; out=$(compose_query 'ALERTS{alertname="TemporalServerStartedBeforeInternodeCA"}') && [ -z "$out" ]; }
 # 런북대로 internode CA를 새로 만들면 경보가 나고 서버를 다시 띄우면 풀림. 키가 바뀌어 흐름을 끝낸 뒤에 함
