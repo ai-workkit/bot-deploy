@@ -6,7 +6,7 @@
 
 ## 뗀 동안 잃는 것
 
-- WAL 보관이 끊김. Postgres는 아카이브에 성공한 것으로 세고 WAL을 지우지만 저장소에는 가지 않음. 다시 붙여도 그 구간의 WAL은 돌아오지 않음
+- WAL 보관이 끊김. CNPG는 [WAL을 보낼 곳이 없으면 성공을 돌려줌](https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.31.0/pkg/management/postgres/archiver/archiver.go). Postgres는 그 WAL을 지우지만 저장소에는 가지 않음. 다시 붙여도 그 구간의 WAL은 돌아오지 않음
 - 시점 복구: 떼기 전에 저장소에 닿은 마지막 WAL까지와, 다시 붙인 뒤 [새 전체 백업](#4-새-전체-백업)이 끝난 시각부터만 됨. 그 사이의 시각으로는 복구하지 못함
 - WAL 아카이브 경보는 이 상태를 알리지 않음. 아카이브가 성공으로 세어지기 때문
 - 예약 백업 가운데 플러그인 방식은 실패하고, 보관 기간이 지난 백업의 삭제도 멈춤
@@ -31,15 +31,23 @@ k rollout restart deployment -l app.kubernetes.io/name=plugin-barman-cloud
 
 ## 2. 플러그인을 떼고 승격
 
-떼기 전에 지금 설정을 파일로 남김. 다시 붙일 때 씀. 이미 뗀 `Cluster`에서 다시 실행하면 파일이 비므로 `grep`에서 멈춤
+떼는 것은 셋. `plugins`, 그리고 [원격지 replica cluster](../postgres-dr.md)를 켠 환경의 `replica`와 `externalClusters`. `externalClusters`도 같은 플러그인을 써서 남겨 두면 운영자가 계속 멈춤. 대기 데이터센터의 `Cluster`에서는 하지 않음. `replica`를 빼면 승격이 되고 [데이터센터 전환](../postgres-dr.md)의 격리 확인을 건너뜀
+
+떼기 전의 값을 파일로 남김. 다시 붙일 때 씀. 대기 데이터센터이거나 `plugins`가 이미 없으면 파일을 만들지 않고 아무것도 바꾸지 않음
 
 ```sh
+field() { k get cluster "$pg" -o jsonpath="{.spec.$1}"; }
 old=$(primary)
 k get objectstore postgres-backup -o jsonpath='{.status.serverRecoveryWindow}{"\n"}'
-if [ ! -s "$pg-plugins.json" ]; then k get cluster "$pg" -o jsonpath='{.spec.plugins}' >"$pg-plugins.json"; fi
+if [ ! -s "$pg-detached.json" ] && [ -n "$(field plugins)" ] && [ "$(field replica.self)" = "$(field replica.primary)" ]; then
+  replica=$(field replica)
+  external=$(field externalClusters)
+  printf '{"spec":{"plugins":%s,"replica":%s,"externalClusters":%s}}' \
+    "$(field plugins)" "${replica:-null}" "${external:-null}" >"$pg-detached.json"
+fi
 date -u +%FT%TZ
-grep -q barman-cloud.cloudnative-pg.io "$pg-plugins.json" &&
-  k patch cluster "$pg" --type=json -p '[{"op":"remove","path":"/spec/plugins"}]'
+test -s "$pg-detached.json" &&
+  k patch cluster "$pg" --type=merge -p '{"spec":{"plugins":null,"replica":null,"externalClusters":null}}'
 ```
 
 ```sh
@@ -49,7 +57,7 @@ sql 'SELECT pg_is_in_recovery()'
 ```
 
 - `primary`가 1분 넘게 그대로면 운영자를 다시 띄움(`k delete pod -l app.kubernetes.io/name=cloudnative-pg`). 그래도 `Preventing failover`가 보이면 주 서버 말고 대기도 잃은 것이라 [정족수 부족](primary-missing.md#3-정족수-부족)을 이어서 함
-- 뗀 동안 Argo CD에서 동기화하지 않음. 값 파일의 `plugins`가 다시 붙어 조정이 멈춤
+- 뗀 동안 Argo CD에서 동기화하지 않음. 값 파일의 세 값이 다시 붙어 조정이 멈춤
 - 다른 클러스터도 주 서버를 잃었으면 `pg`를 바꿔 반복. 주 서버가 살아 있는 클러스터는 떼지 않음
 
 ## 3. 플러그인을 다시 붙이기
@@ -58,8 +66,8 @@ sql 'SELECT pg_is_in_recovery()'
 
 ```sh
 k rollout status deployment -l app.kubernetes.io/name=plugin-barman-cloud --timeout=180s &&
-  grep -q barman-cloud.cloudnative-pg.io "$pg-plugins.json" &&
-  k patch cluster "$pg" --type=merge -p "{\"spec\":{\"plugins\":$(cat "$pg-plugins.json")}}"
+  test -s "$pg-detached.json" &&
+  k patch cluster "$pg" --type=merge -p "$(cat "$pg-detached.json")"
 ```
 
 모든 인스턴스에 플러그인의 사이드카가 다시 들어가고 클러스터가 정상이 될 때까지 기다림
@@ -71,7 +79,7 @@ until [ "$(k get pod -l "cnpg.io/cluster=$pg,cnpg.io/podRole=instance" \
   [ "$(k get cluster "$pg" -o jsonpath='{.status.readyInstances} {.status.phase}')" = "$instances Cluster in healthy state" ]; do
   sleep 5
 done
-rm "$pg-plugins.json"
+rm "$pg-detached.json"
 ```
 
 ## 4. 새 전체 백업

@@ -610,7 +610,8 @@ run_runbook() {
       runbook_sh "$bypass" "$section" || { echo "런북에 없는 절: $section" >&2; return 1; }
     done
   } >"$tmp/runbook.sh" || return 1
-  (cd "$tmp" && bash runbook.sh)
+  # 런북의 대기 반복이 끝나지 않으면 끊음
+  (cd "$tmp" && perl -e 'alarm shift; exec @ARGV' 900 bash runbook.sh)
 }
 
 plugin_ready() {
@@ -624,9 +625,31 @@ archived_count() { sql "$(status currentPrimary)" 'SELECT archived_count FROM pg
 
 archived_more_than() { [ "$(archived_count)" -gt "$1" ]; }
 
+sidecars() {
+  k get pod -l "cnpg.io/cluster=$pg,cnpg.io/podRole=instance" \
+    -o jsonpath='{range .items[*]}{.spec.initContainers[*].name}{"\n"}{end}' | grep -c plugin-barman-cloud
+}
+
+# 원격지 replica cluster를 켠 주 데이터센터의 모양. externalClusters도 플러그인을 씀(templates/pg-replica)
+add_replica_stanza() {
+  local site external=
+  for site in main remote; do
+    external="$external,{\"name\":\"$site\",\"plugin\":{\"name\":\"barman-cloud.cloudnative-pg.io\",\"parameters\":{\"barmanObjectName\":\"postgres-backup\",\"serverName\":\"$pg-$site\"}}}"
+  done
+  k patch cluster "$pg" --type=merge -p "{\"spec\":{\"replica\":{\"self\":\"main\",\"primary\":\"main\",\"source\":\"remote\"},\"externalClusters\":[${external#,}]}}"
+}
+
+# 값 순서와 무관한 spec의 세 값
+detachable_spec() {
+  k get cluster "$pg" -o json | yq -p=json -o=json -I0 '.spec | [.plugins, .replica, .externalClusters] | sort_keys(..)'
+}
+
 # 플러그인이 멈춘 채 주 서버를 잃으면 승격하지 않고, 런북대로 떼면 승격, 다시 붙이면 새 백업까지 됨
 plugin_down_runbook_promotes_and_backs_up() {
-  local old fault detached promoted count replicas
+  local old fault detached promoted count replicas before
+  add_replica_stanza >/dev/null || return 1
+  wait_until 300 "replica 설정 뒤 3인스턴스 정상" healthy || return 1
+  before=$(detachable_spec) || return 1
   old=$(status currentPrimary)
   replicas=$(k get deployment -l app.kubernetes.io/name=plugin-barman-cloud -o jsonpath='{.items[0].spec.replicas}')
   scale_plugin 0 || return 1
@@ -649,13 +672,15 @@ plugin_down_runbook_promotes_and_backs_up() {
   count=$(archived_count) || return 1
   sql "$(status currentPrimary)" 'SELECT pg_switch_wal()' >/dev/null || return 1
   wait_until 60 "뗀 동안의 아카이브 횟수 증가" archived_more_than "$count" || return 1
-  k logs "$(status currentPrimary)" -c postgres | grep -i 'skip.*archiv' | tail -n 1 | cut -c1-300
+  echo "측정 뗀 동안 사이드카가 있는 인스턴스: $(sidecars)"
 
   scale_plugin "$replicas" || return 1
   wait_until 180 "플러그인 준비" plugin_ready || return 1
   run_runbook "3. 플러그인을 다시 붙이기" "4. 새 전체 백업" || return 1
   echo "측정 다시 붙이고 새 백업: 장애 뒤 $((($(now_ms) - fault) / 1000))초"
   wait_until 300 "3인스턴스 정상" healthy || return 1
+  [ "$(detachable_spec)" = "$before" ] || { echo "다시 붙인 값이 떼기 전과 다름: $(detachable_spec)"; return 1; }
+  [ "$(sidecars)" = 3 ] || { echo "사이드카가 다시 들어가지 않음"; return 1; }
   k wait "cluster/$pg" --for=condition=ContinuousArchiving --timeout=180s || return 1
   verify_commits "$(status currentPrimary)"
 }
