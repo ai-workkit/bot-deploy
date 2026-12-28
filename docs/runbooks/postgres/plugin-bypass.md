@@ -104,5 +104,6 @@ k get objectstore postgres-backup -o jsonpath='{.status.serverRecoveryWindow}{"\
 date -u +%FT%TZ
 ```
 
+- `last_archived_time`이 4를 시작한 뒤이고 `last_failed_time`보다 늦은지 확인. 아카이브는 뒤에서 돌아 바로 조회하면 옛 시각이 보일 수 있으니 1분 안에 다시 조회
 - `serverRecoveryWindow`의 `lastSuccessfulBackupTime`이 방금 백업의 시각인지 확인
 - 장애 기록에 뗀 시각과 백업이 끝난 시각을 적음. 그 사이가 시점 복구를 못 하는 구간

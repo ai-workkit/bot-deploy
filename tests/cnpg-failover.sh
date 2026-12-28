@@ -727,6 +727,10 @@ plugin_down_runbook_promotes_and_backs_up() {
   k get backup -o json | yq -p=json -e '[.items[] | select((.metadata.name | test("-after-bypass-")) and
     .status.phase == "completed")] | length == 1' >/dev/null || { echo "다시 붙인 뒤의 전체 백업이 없음"; return 1; }
   k wait "cluster/$pg" --for=condition=ContinuousArchiving --timeout=180s || return 1
+  # 붙인 뒤에는 플러그인이 올려야만 아카이브 횟수가 늘어남
+  count=$(archived_count) || return 1
+  sql "$(status currentPrimary)" 'SELECT pg_switch_wal()' >/dev/null || return 1
+  wait_until 60 "붙인 뒤의 아카이브" archived_more_than "$count" || return 1
   verify_commits "$(status currentPrimary)"
 }
 
