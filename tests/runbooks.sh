@@ -2,6 +2,7 @@
 # Postgres 장애 런북 검사. 컨테이너를 띄우지 않음. helm, yq, python3 필요
 #   호출 경보마다 런북 절차가 하나, 절차마다 호출 경보가 하나. 색인 표(docs/runbooks/postgres/README.md)도 같은 짝
 #   색인에서 닿지 않는 런북, 깨진 링크, 문법이 틀린 명령 블록이 없음
+#   디스크 런북의 볼륨 확장 명령은 가짜 kubectl로 실행
 # 경보는 차트가 렌더링한 규칙에서 읽음. Compose는 같은 alerts/postgres.yaml을 읽음(tests/pg-monitor.sh가 대조)
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
@@ -125,6 +126,89 @@ def shell_errors(docs):
     return errors
 
 
+DISK = f"{ROOT}/postgres/disk-full.md"
+# kubectl 대신 쓰는 함수. 고른 열과 라벨이 다르면 실패해 WAL과 데이터가 뒤바뀐 명령이 드러남
+STUB = r"""
+pg=runtime-pg
+k() {
+  case "$1 $2" in
+    'get cluster')
+      [ "$3" = "$pg" ] || return 1
+      case $5 in
+        'jsonpath={.spec.walStorage.size}') printf %s "$WAL" ;;
+        'jsonpath={.spec.storage.size}') printf %s "$DATA" ;;
+        *) return 1 ;;
+      esac ;;
+    'get pvc')
+      [ -z "${FAIL_PVC:-}" ] || return 1
+      case $4 in
+        "cnpg.io/cluster=$pg,cnpg.io/pvcRole=PG_WAL") printf '%s\n' $WAL_PVC ;;
+        "cnpg.io/cluster=$pg,cnpg.io/pvcRole=PG_DATA") printf '%s\n' $DATA_PVC ;;
+      esac ;;
+    'patch cluster') printf '%s\n' "$3 $4 $6" >>"$PATCHES" ;;
+    *) return 1 ;;
+  esac
+}
+"""
+
+
+def blocks(text):
+    return re.findall(r"^```sh\n(.*?)^```", text, flags=re.M | re.S)
+
+
+def grow_errors(docs, work):
+    """디스크 런북의 확장 명령을 가짜 kubectl로 실행. 늘린 크기와 거부를 봄"""
+    code = blocks(docs[DISK])
+    errors = [f"명령에 고정된 크기: {m}" for b in code for m in re.findall(r"\d+(?:\.\d+)?[KMGTPE]i?\b", b)]
+    define = [b for b in code if b.startswith("grow() {")]
+    if len(define) != 1:
+        return errors + ["grow 함수 블록이 하나가 아님"]
+    calls = [b.strip() for b in code if re.fullmatch(r"grow \w+\n", b)]
+    if calls != ["grow walStorage", "grow storage"]:
+        return errors + [f"grow를 부르는 블록이 다름: {calls}"]
+
+    def run(call, wal="20Gi", data="120Gi", wal_pvc=None, data_pvc=None, **extra):
+        log = os.path.join(work, "patches")
+        open(log, "w").close()
+        env = {**os.environ, "PATCHES": log, "WAL": wal, "DATA": data,
+               "WAL_PVC": f"{wal} {wal}" if wal_pvc is None else wal_pvc,
+               "DATA_PVC": f"{data} {data}" if data_pvc is None else data_pvc, **extra}
+        out = subprocess.run(["bash", "-c", STUB + define[0] + call], env=env, capture_output=True, text=True)
+        return out.returncode, read(log).splitlines(), out.stderr
+
+    def patched(volume, size):
+        return [f'runtime-pg --type=merge {{"spec":{{"{volume}":{{"size":"{size}"}}}}}}']
+
+    for label, call, args, volume, size in (
+        ("WAL 1Gi", calls[0], {"wal": "1Gi"}, "walStorage", "2Gi"),
+        ("WAL 20Gi", calls[0], {"wal": "20Gi"}, "walStorage", "40Gi"),
+        ("데이터 120Gi", calls[1], {}, "storage", "240Gi"),
+        ("직접 준 크기", "grow walStorage 30Gi", {}, "walStorage", "30Gi"),
+        ("단위가 다른 큰 크기", "grow storage 1025Gi", {"data": "1Ti"}, "storage", "1025Gi"),
+    ):
+        code_, got, err = run(call, **args)
+        if code_ != 0 or got != patched(volume, size):
+            errors.append(f"{label}: 종료 {code_}, {got}, {err.strip()}")
+
+    for label, call, args, want in (
+        ("지금과 같은 크기", "grow walStorage 20Gi", {}, "크지 않아"),
+        ("지금보다 작은 크기", "grow walStorage 2Gi", {}, "크지 않아"),
+        ("단위만 다른 같은 크기", "grow storage 1024Gi", {"data": "1Ti"}, "크지 않아"),
+        ("spec보다 큰 PVC", calls[0], {"wal_pvc": "20Gi 50Gi"}, "크지 않아"),
+        ("PVC 없음", calls[0], {"wal_pvc": ""}, "PVC를 찾지 못함"),
+        ("PVC 조회 실패", calls[0], {"FAIL_PVC": "1"}, ""),
+        ("spec에 크기 없음", calls[0], {"wal": ""}, "크기를 읽지 못함"),
+        ("모르는 단위", calls[0], {"wal": "20G"}, "크기를 읽지 못함"),
+        ("PVC의 모르는 단위", calls[0], {"wal_pvc": "1.5Ti"}, "크기를 읽지 못함"),
+        ("새 크기의 모르는 단위", "grow walStorage 40", {}, "크기를 읽지 못함"),
+        ("다른 볼륨 이름", "grow wal", {}, "첫 인자는"),
+    ):
+        code_, got, err = run(call, **args)
+        if code_ == 0 or got or want not in err:
+            errors.append(f"{label}: 거부하지 않음. 종료 {code_}, {got}, {err.strip()}")
+    return errors
+
+
 def self_test(alerts, docs):
     """검사가 망가진 사본을 거부하는지. 사례마다 기대하는 문구가 나와야 함"""
     name = "PostgresWalArchiveStale"
@@ -151,6 +235,7 @@ def self_test(alerts, docs):
         ("다른 경보의 앵커", pair_errors(alerts, index("#postgreswalarchivestale", "#postgreswalarchiveneversucceeded")), f"절차가 아님: {name}"),
         ("다른 파일의 링크", pair_errors(alerts, index("wal-archive-failure.md#postgreswalarchivestale", "disk-full.md#postgreswalarchivestale")), f"절차가 아님: {name}"),
         ("닿지 않는 런북", orphan_errors({**docs, f"{ROOT}/postgres/new.md": "# 새 런북\n"}), "닿지 않는 런북: docs/runbooks/postgres/new.md"),
+        ("고정된 크기", grow_errors(changed(DISK, "grow walStorage\n", "grow walStorage 2Gi\n"), sys.argv[1]), "명령에 고정된 크기: 2Gi"),
         ("틀린 명령", shell_errors({**docs, page: docs[page] + "\n```sh\nfor x in; do\n```\n"}), "문법이 틀린 명령"),
     ]
     return [f"자체 검사 실패: 「{label}」을 거부하지 않음" for label, errors, want in cases
@@ -165,6 +250,7 @@ for title, errors in (
     (f"호출 경보 {len(ALERTS)}개와 런북이 하나씩 대응", pair_errors(ALERTS, DOCS)),
     (f"색인에서 런북 {len(DOCS) - 1}개에 닿음", orphan_errors(DOCS)),
     ("명령 블록의 문법", shell_errors(NEW)),
+    ("볼륨 확장 명령이 지금의 두 배를 만들고 줄이는 요청을 거부함", grow_errors(DOCS, sys.argv[1])),
     ("망가진 사본을 거부함", self_test(ALERTS, DOCS)),
 ):
     problems += bool(errors)
