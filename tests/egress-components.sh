@@ -85,7 +85,8 @@ as_runtime_role() {
 }
 for role in bot_gateway bot_dispatcher bot_worker bot_publisher; do
   password=$(k get secret "${role//_/-}-db" -o jsonpath='{.data.password}' | base64 -d)
-  [ -n "$password" ] && [ "$(as_runtime_role "$role" "$password")" = "$role|4" ] || die "$role 접속과 접속 상한"
+  [ -n "$password" ] || die "$role 비밀번호가 없음"
+  [ "$(as_runtime_role "$role" "$password")" = "$role|4" ] || die "$role 접속과 접속 상한"
   for other in bot_gateway bot_dispatcher bot_worker bot_publisher; do
     [ "$other" != "$role" ] || continue
     out=$(as_runtime_role "$other" "$password" 2>&1) && die "$role의 비밀번호로 $other에 접속됨"

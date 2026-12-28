@@ -117,7 +117,7 @@ runtime_processes_have_their_own_roles() {
   done
   is 4 "$(printf '%s\n' "${secrets[@]}" | sort -u | wc -l | tr -d ' ')" &&
     is 4 "$(yq -N 'select(.kind == "NetworkPolicy" and .metadata.name == "allow-runtime-pooler-rw") |
-      [.spec.ingress[] | select(.from)] | length' "$tmp/chart.yaml")"
+      .spec.ingress | length' "$tmp/chart.yaml")"
 }
 
 # 역할의 상한이 SQL과 차트에서 같고, 합이 풀의 상한과 max_connections 안이며, 풀이 파드를 모두 합쳐도 역할의 상한을 넘지 않음
@@ -142,7 +142,10 @@ runtime_role_connections_fit() {
       [ $((share * pods)) -le "$limit" ] || { echo "$target $role: 파드 ${pods}개가 $share씩이면 상한 $limit을 넘음"; return 1; }
       sum=$((sum + limit))
     done
-    [ "$sum" -le "$pool" ] && [ "$pool" -le "$max" ] || { echo "$target: 합 $sum, 풀 $pool, max_connections $max"; return 1; }
+    if [ "$sum" -gt "$pool" ] || [ "$pool" -gt "$max" ]; then
+      echo "$target: 합 $sum, 풀 $pool, max_connections $max"
+      return 1
+    fi
   done
 }
 
