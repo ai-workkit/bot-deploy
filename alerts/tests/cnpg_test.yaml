@@ -1,0 +1,106 @@
+# promtool test rules alerts/tests/cnpg_test.yaml
+# 경계: for 5m이라 지표가 없어진 뒤 5분에 울림
+rule_files: [../cnpg.yaml]
+evaluation_interval: 30s
+
+tests:
+  - name: "지표가 처음부터 하나도 없으면(파드 0개) 둘 다 5분 뒤에 울림"
+    interval: 30s
+    input_series: []
+    alert_rule_test:
+      - {eval_time: 4m30s, alertname: PostgresOperatorDown, exp_alerts: []}
+      - {eval_time: 4m30s, alertname: PostgresBackupPluginDown, exp_alerts: []}
+      - eval_time: 5m
+        alertname: PostgresOperatorDown
+        exp_alerts:
+          - exp_labels: {severity: page, job: cnpg-operator}
+            exp_annotations: {summary: "CNPG 운영자의 준비된 파드를 5분 동안 읽지 못함. 주 서버를 잃어도 승격하지 않음"}
+      - eval_time: 5m
+        alertname: PostgresBackupPluginDown
+        exp_alerts:
+          - exp_labels: {severity: page, job: barman-plugin}
+            exp_annotations: {summary: "백업 플러그인의 준비된 파드를 5분 동안 읽지 못함. 주 서버를 잃어도 승격하지 않음"}
+  - name: "운영자만 사라지면 운영자 경보만 울리고 되살리면 풀림"
+    interval: 30s
+    input_series:
+      - {series: 'up{job="cnpg-operator",instance="op-1",ready="true"}', values: '1x4 stale'}
+      - {series: 'up{job="cnpg-operator",instance="op-2",ready="true"}', values: '_x30 1x10'}
+      - {series: 'up{job="barman-plugin",instance="pl-1",ready="true"}', values: '1x40'}
+    alert_rule_test:
+      - {eval_time: 6m30s, alertname: PostgresOperatorDown, exp_alerts: []}
+      - eval_time: 8m
+        alertname: PostgresOperatorDown
+        exp_alerts:
+          - exp_labels: {severity: page, job: cnpg-operator}
+            exp_annotations: {summary: "CNPG 운영자의 준비된 파드를 5분 동안 읽지 못함. 주 서버를 잃어도 승격하지 않음"}
+      - {eval_time: 17m, alertname: PostgresOperatorDown, exp_alerts: []}
+      - {eval_time: 8m, alertname: PostgresBackupPluginDown, exp_alerts: []}
+      - {eval_time: 17m, alertname: PostgresBackupPluginDown, exp_alerts: []}
+  - name: "플러그인만 사라지면 플러그인 경보만 울림"
+    interval: 30s
+    input_series:
+      - {series: 'up{job="cnpg-operator",instance="op-1",ready="true"}', values: '1x40'}
+      - {series: 'up{job="barman-plugin",instance="pl-1",ready="true"}', values: '1x4 stale'}
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: PostgresBackupPluginDown
+        exp_alerts:
+          - exp_labels: {severity: page, job: barman-plugin}
+            exp_annotations: {summary: "백업 플러그인의 준비된 파드를 5분 동안 읽지 못함. 주 서버를 잃어도 승격하지 않음"}
+      - {eval_time: 8m, alertname: PostgresOperatorDown, exp_alerts: []}
+  - name: "지표를 읽지 못해도(up 0) 울림"
+    interval: 30s
+    input_series:
+      - {series: 'up{job="cnpg-operator",instance="op-1",ready="true"}', values: '0x20'}
+      - {series: 'up{job="barman-plugin",instance="pl-1",ready="true"}', values: '0x20'}
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PostgresOperatorDown
+        exp_alerts:
+          - exp_labels: {severity: page, job: cnpg-operator}
+            exp_annotations: {summary: "CNPG 운영자의 준비된 파드를 5분 동안 읽지 못함. 주 서버를 잃어도 승격하지 않음"}
+      - eval_time: 6m
+        alertname: PostgresBackupPluginDown
+        exp_alerts:
+          - exp_labels: {severity: page, job: barman-plugin}
+            exp_annotations: {summary: "백업 플러그인의 준비된 파드를 5분 동안 읽지 못함. 주 서버를 잃어도 승격하지 않음"}
+  - name: "지표는 읽혀도 준비된 파드가 없으면 울림"
+    interval: 30s
+    input_series:
+      - {series: 'up{job="cnpg-operator",instance="op-1",ready="false"}', values: '1x20'}
+      - {series: 'up{job="barman-plugin",instance="pl-1",ready="unknown"}', values: '1x20'}
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PostgresOperatorDown
+        exp_alerts:
+          - exp_labels: {severity: page, job: cnpg-operator}
+            exp_annotations: {summary: "CNPG 운영자의 준비된 파드를 5분 동안 읽지 못함. 주 서버를 잃어도 승격하지 않음"}
+      - eval_time: 6m
+        alertname: PostgresBackupPluginDown
+        exp_alerts:
+          - exp_labels: {severity: page, job: barman-plugin}
+            exp_annotations: {summary: "백업 플러그인의 준비된 파드를 5분 동안 읽지 못함. 주 서버를 잃어도 승격하지 않음"}
+  - name: "재시작과 업그레이드처럼 5분 안에 돌아오면 울리지 않음"
+    interval: 30s
+    input_series:
+      - {series: 'up{job="cnpg-operator",instance="op-1",ready="true"}', values: '1x4 stale'}
+      - {series: 'up{job="cnpg-operator",instance="op-new",ready="true"}', values: '_x13 1x20'}
+      - {series: 'up{job="barman-plugin",instance="pl-1",ready="true"}', values: '1x4 stale'}
+      - {series: 'up{job="barman-plugin",instance="pl-new",ready="true"}', values: '_x13 1x20'}
+    alert_rule_test:
+      - {eval_time: 5m, alertname: PostgresOperatorDown, exp_alerts: []}
+      - {eval_time: 7m, alertname: PostgresOperatorDown, exp_alerts: []}
+      - {eval_time: 12m, alertname: PostgresOperatorDown, exp_alerts: []}
+      - {eval_time: 5m, alertname: PostgresBackupPluginDown, exp_alerts: []}
+      - {eval_time: 7m, alertname: PostgresBackupPluginDown, exp_alerts: []}
+      - {eval_time: 12m, alertname: PostgresBackupPluginDown, exp_alerts: []}
+  - name: "복제본 하나가 멈춰도 남은 하나가 준비돼 있으면 울리지 않음"
+    interval: 30s
+    input_series:
+      - {series: 'up{job="cnpg-operator",instance="op-1",ready="true"}', values: '1x40'}
+      - {series: 'up{job="cnpg-operator",instance="op-2",ready="true"}', values: '0x40'}
+      - {series: 'up{job="barman-plugin",instance="pl-1",ready="true"}', values: '1x40'}
+      - {series: 'up{job="barman-plugin",instance="pl-2",ready="true"}', values: '1x4 stale'}
+    alert_rule_test:
+      - {eval_time: 15m, alertname: PostgresOperatorDown, exp_alerts: []}
+      - {eval_time: 15m, alertname: PostgresBackupPluginDown, exp_alerts: []}

@@ -9,6 +9,8 @@
 | 경보 | 런북 |
 |---|---|
 | `PostgresPrimaryMissing` | [주 서버 없음](primary-missing.md#postgresprimarymissing) |
+| `PostgresOperatorDown` | [운영자 장애](operator-down.md#postgresoperatordown) |
+| `PostgresBackupPluginDown` | [백업 플러그인 장애](operator-down.md#postgresbackupplugindown) |
 | `PostgresSyncStandbyMissing` | [동기 대기 없음, A](sync-standby-missing.md#postgressyncstandbymissing) |
 | `PostgresOnlySyncStandbyMissing` | [동기 대기 없음, C 서버 2대](sync-standby-missing.md#postgresonlysyncstandbymissing) |
 | `PostgresWalArchiveStale` | [WAL 아카이브 멈춤](wal-archive-failure.md#postgreswalarchivestale) |
@@ -34,7 +36,7 @@
 | `PostgresRestoreCheckFailed`, `PostgresRestoreCheckStale` | [복구 리허설 실패](restore-check-failed.md) | A, C |
 | `CertificateExpiresWithin14Days`, TLS 접속 실패 | [인증서 만료](certificate-expiry.md) | A, C |
 | `TemporalCertificateExpiresWithin14Days`, `TemporalCertificateMetricsMissing` | [Temporal 인증서 만료](../temporal/certificate-expiry.md) | A, C |
-| `failed calling webhook "mcluster.cnpg.io"`, 조정이 멈춤 | [운영자 장애](operator-down.md) | A |
+| 경보 전의 `failed calling webhook "mcluster.cnpg.io"`, 조정이 멈춤 | [운영자 장애](operator-down.md) | A |
 | 잘못된 쓰기나 마이그레이션 | [시점 복구](../postgres-cnpg-restore.md), C는 [백업 복구](../postgres-compose-restore.md#특정-시각으로-복구) | A, C |
 | 서버를 잃음 | [수동 승격](../postgres-manual-promote.md), 1대면 [백업 복구](../postgres-compose-restore.md) | C |
 | 데이터센터를 잃음 | [데이터센터 전환](../postgres-dr.md) | A |
@@ -60,6 +62,8 @@ C는 `pg`를 같게 두고 아래 함수를 씀. 서버 2대면 `-f compose/post
 dc() { docker compose --env-file env/company.env --env-file env/company.private.env -f compose/compose.yaml "$@"; }
 csql() { dc exec -T -u postgres "$pg" psql -X -d postgres -c "$1"; }
 ```
+
+`PostgresOperatorDown`과 `PostgresBackupPluginDown`의 알림에는 `cluster`가 없음. 네 클러스터에 모두 해당
 
 지금 울리는 경보는 Alertmanager에서 봄. 해소됐는지도 여기서 확인
 

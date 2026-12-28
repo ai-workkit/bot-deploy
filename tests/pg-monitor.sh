@@ -65,12 +65,12 @@ run() {
 # ---------------------------------------------------------------- static
 
 rules_pass_their_tests() {
-  prom_tool promtool check rules --lint=all --lint-fatal alerts/postgres.yaml alerts/capacity.yaml &&
-    prom_tool promtool test rules alerts/tests/postgres_test.yaml alerts/tests/capacity_test.yaml
+  prom_tool promtool check rules --lint=all --lint-fatal alerts/postgres.yaml alerts/capacity.yaml alerts/cnpg.yaml &&
+    prom_tool promtool test rules alerts/tests/postgres_test.yaml alerts/tests/capacity_test.yaml alerts/tests/cnpg_test.yaml
 }
 
 # 경보마다 울리는 경우와 울리지 않는 경우가 하나 이상
-every_alert_has_both_cases() { both_cases postgres && both_cases capacity; }
+every_alert_has_both_cases() { both_cases postgres && both_cases capacity && both_cases cnpg; }
 # both_cases <규칙 파일 이름>
 both_cases() {
   yq -o=json . "alerts/$1.yaml" >"$tmp/rules.json" && yq -o=json . "alerts/tests/$1_test.yaml" >"$tmp/tests.json" &&
@@ -104,6 +104,7 @@ helm_reads_the_same_rules_and_routes() {
   # yq가 끝에 줄바꿈을 하나 더 붙임
   diff <(cat alerts/postgres.yaml; echo) <(config_map bot-platform-postgres-alerts postgres.yaml) &&
     diff <(cat alerts/capacity.yaml; echo) <(config_map bot-platform-postgres-alerts capacity.yaml) &&
+    diff <(cat alerts/cnpg.yaml; echo) <(config_map bot-platform-postgres-alerts cnpg.yaml) &&
     diff <(cat alerts/alertmanager.yaml; echo) <(config_map alertmanager alertmanager.yaml) &&
     diff <(cat charts/bot-platform/templates/pg-monitor/_alertmanager.sh.tpl; echo) <(config_map alertmanager alertmanager.sh)
 }
@@ -131,6 +132,30 @@ clusters_match() {
     diff "$tmp/expected" <(yq '.postgres.clusters | keys | .[] + "-pg"' charts/bot-platform/values.yaml | sort) &&
     diff "$tmp/expected" <(yq '.scrape_configs[] | select(.job_name == "postgres") | .static_configs[].labels.cluster' \
       "$tmp/compose-prometheus.yaml" | sort)
+}
+
+# 운영자와 플러그인의 중단 경보가 읽는 지표: 규칙의 job을 수집 설정이 만들고, 플러그인이 지표를 열고, 정책이 길을 냄
+control_plane_is_scraped() {
+  local name job
+  yq -N '.groups[].rules[] | select(.record == "cnpg:component:expected") | .labels.job' alerts/cnpg.yaml | sort >"$tmp/expected-jobs"
+  yq '.scrape_configs[] | select(.job_name == "cnpg-operator" or .job_name == "barman-plugin") | .job_name' \
+    "$tmp/helm-prometheus.yaml" | sort >"$tmp/scraped-jobs"
+  [ -s "$tmp/expected-jobs" ] && diff "$tmp/expected-jobs" "$tmp/scraped-jobs" || return 1
+  for job in cnpg-operator barman-plugin; do
+    j=$job yq -e '.scrape_configs[] | select(.job_name == strenv(j)) | .relabel_configs[] |
+      select(.target_label == "ready") | .source_labels[0] == "__meta_kubernetes_pod_ready"' "$tmp/helm-prometheus.yaml" >/dev/null || return 1
+  done
+  yq 'select(.kind == "Deployment" and .spec.template.metadata.labels["app.kubernetes.io/name"] == "plugin-barman-cloud") |
+    .spec.template.spec.containers[].args[] | select(test("^--metrics-"))' "$tmp/helm.yaml" >"$tmp/plugin-args"
+  diff <(printf '%s\n' --metrics-bind-address=:8080 --metrics-secure=false) "$tmp/plugin-args" || return 1
+  for name in cnpg-operator barman-plugin; do
+    n=allow-$name yq -e 'select(.kind == "NetworkPolicy" and .metadata.name == strenv(n)) | .spec.ingress[] |
+      select(.from[0].podSelector.matchLabels["app.kubernetes.io/name"] == "prometheus") | .ports[] | select(.port == 8080)' \
+      "$tmp/helm.yaml" >/dev/null || { echo "$name: Prometheus에서 오는 8080이 없음"; return 1; }
+  done
+  yq -e 'select(.kind == "NetworkPolicy" and .metadata.name == "allow-prometheus") |
+    [.spec.egress[] | select(.ports[].port == 8080)] | length == 2' "$tmp/helm.yaml" >/dev/null ||
+    { echo "Prometheus에서 운영자와 플러그인으로 나가는 8080이 둘이 아님"; return 1; }
 }
 
 pages_repeat_sooner_than_tickets() {
@@ -356,6 +381,7 @@ if [ "$mode" != live ]; then
   run configs_are_valid
   run prometheus_settings_match
   run clusters_match
+  run control_plane_is_scraped
   run pages_repeat_sooner_than_tickets
   run dashboard_reads_recorded_names
 fi

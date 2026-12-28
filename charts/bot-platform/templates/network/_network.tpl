@@ -56,6 +56,8 @@ paths:
   - {from: prometheus, to: {{ $cluster }}-pg, ports: [9187]}
   {{- end }}
   - {from: cnpg-operator, to: barman-plugin, ports: [9090]}
+  - {from: prometheus, to: cnpg-operator, ports: [8080]}
+  - {from: prometheus, to: barman-plugin, ports: [8080]}
   - {from: prometheus, to: alertmanager, ports: [9093]}
   - {from: prometheus, to: temporal, ports: [9090]}
   - {from: prometheus, to: temporal-sdk, ports: [9090]}
