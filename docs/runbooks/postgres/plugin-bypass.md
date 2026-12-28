@@ -39,15 +39,19 @@ k rollout restart deployment -l app.kubernetes.io/name=plugin-barman-cloud
 field() { k get cluster "$pg" -o jsonpath="{.spec.$1}"; }
 old=$(primary)
 k get objectstore postgres-backup -o jsonpath='{.status.serverRecoveryWindow}{"\n"}'
-if [ ! -s "$pg-detached.json" ] && [ -n "$(field plugins)" ] && [ "$(field replica.self)" = "$(field replica.primary)" ]; then
-  replica=$(field replica)
-  external=$(field externalClusters)
-  printf '{"spec":{"plugins":%s,"replica":%s,"externalClusters":%s}}' \
-    "$(field plugins)" "${replica:-null}" "${external:-null}" >"$pg-detached.json"
-fi
 date -u +%FT%TZ
-test -s "$pg-detached.json" &&
-  k patch cluster "$pg" --type=merge -p '{"spec":{"plugins":null,"replica":null,"externalClusters":null}}'
+if [ "$(field replica.self)" != "$(field replica.primary)" ]; then
+  echo '대기 데이터센터의 Cluster라 떼지 않음'
+else
+  if [ ! -s "$pg-detached.json" ] && [ -n "$(field plugins)" ]; then
+    replica=$(field replica)
+    external=$(field externalClusters)
+    printf '{"spec":{"plugins":%s,"replica":%s,"externalClusters":%s}}' \
+      "$(field plugins)" "${replica:-null}" "${external:-null}" >"$pg-detached.json"
+  fi
+  test -s "$pg-detached.json" &&
+    k patch cluster "$pg" --type=merge -p '{"spec":{"plugins":null,"replica":null,"externalClusters":null}}'
+fi
 ```
 
 ```sh

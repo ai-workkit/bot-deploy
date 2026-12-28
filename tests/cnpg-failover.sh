@@ -600,6 +600,45 @@ runbook_sh() {
 
 bypass=docs/runbooks/postgres/plugin-bypass.md
 
+# 떼는 명령을 가짜 k로 실행. 대기 데이터센터는 떼지 않고, 남겨 둔 파일은 덮어쓰지 않음
+runbook_detach_is_guarded() {
+  local dir=$tmp/detach
+  runbook_sh "$bypass" "2. 플러그인을 떼고 승격" | sed '/^until /,$d' >"$tmp/detach.sh" || return 1
+  cat >"$tmp/stub.sh" <<'STUB'
+pg=runtime-pg
+primary() { echo runtime-pg-1; }
+k() {
+  case "$*" in
+    *'{.spec.plugins}'*) printf '%s' "$PLUGINS" ;;
+    *'{.spec.replica.self}'*) printf '%s' "$SELF" ;;
+    *'{.spec.replica.primary}'*) printf '%s' "$MAIN" ;;
+    'patch '*) echo "$*" >>patched ;;
+  esac
+}
+. "$1"
+STUB
+  # detach <plugins> <self> <primary>
+  detach() {
+    (cd "$dir" && PLUGINS=$1 SELF=$2 MAIN=$3 bash "$tmp/stub.sh" "$tmp/detach.sh" >/dev/null)
+  }
+  fresh() { rm -rf "${dir:?}" && mkdir "$dir"; }
+
+  fresh && detach '[{"name":"a"}]' '' '' || return 1
+  grep -qF '"plugins":null,"replica":null,"externalClusters":null' "$dir/patched" || { echo "떼지 않음"; return 1; }
+  [ "$(cat "$dir/runtime-pg-detached.json")" = '{"spec":{"plugins":[{"name":"a"}],"replica":null,"externalClusters":null}}' ] ||
+    { cat "$dir/runtime-pg-detached.json"; return 1; }
+  rm "$dir/patched"
+  detach '' '' '' || return 1
+  grep -qF '"name":"a"' "$dir/runtime-pg-detached.json" || { echo "다시 실행해 남겨 둔 값을 덮어씀"; return 1; }
+  fresh && ! detach '' '' '' && [ ! -e "$dir/patched" ] && [ ! -e "$dir/runtime-pg-detached.json" ] ||
+    { echo "plugins가 없는데 바꿈"; return 1; }
+  fresh && detach '[{"name":"a"}]' remote main && [ ! -e "$dir/patched" ] ||
+    { echo "대기 데이터센터에서 뗌"; return 1; }
+  echo '{}' >"$dir/runtime-pg-detached.json"
+  detach '[{"name":"a"}]' remote main && [ ! -e "$dir/patched" ] ||
+    { echo "남은 파일이 있으면 대기 데이터센터에서 뗌"; return 1; }
+}
+
 # run_runbook <## 제목>...: 「명령 준비」의 함수와 각 절의 명령을 한 셸에서 실행
 run_runbook() {
   local section
@@ -681,6 +720,8 @@ plugin_down_runbook_promotes_and_backs_up() {
   wait_until 300 "3인스턴스 정상" healthy || return 1
   [ "$(detachable_spec)" = "$before" ] || { echo "다시 붙인 값이 떼기 전과 다름: $(detachable_spec)"; return 1; }
   [ "$(sidecars)" = 3 ] || { echo "사이드카가 다시 들어가지 않음"; return 1; }
+  k get backup -o json | yq -p=json -e '[.items[] | select((.metadata.name | test("-after-bypass-")) and
+    .status.phase == "completed")] | length == 1' >/dev/null || { echo "다시 붙인 뒤의 전체 백업이 없음"; return 1; }
   k wait "cluster/$pg" --for=condition=ContinuousArchiving --timeout=180s || return 1
   verify_commits "$(status currentPrimary)"
 }
@@ -725,6 +766,7 @@ step() {
 step render_checks
 step comparison_reports_lost_commit
 step timeline_splits_promotion_time
+step runbook_detach_is_guarded
 if [ "$mode" = render ]; then
   echo "${run}개 실행, 0개 실패. 클러스터 테스트는 돌리지 않음(render)"
   exit 0
