@@ -107,6 +107,8 @@ for path in ("alerts/temporal.yaml", "alerts/temporal-tls.yaml"):
 read = set(re.findall(r"(?<![\w:])([a-z_]+)(?=\{[a-z_]+[=!]|\[\d+[mhd]\])", text))
 # 라벨 조건 없이 괄호 안에 혼자 있는 이름. 묶는 라벨은 뺌
 read |= set(re.findall(r"\(([a-z_]+)\)", re.sub(r"\b(?:by|on|without|ignoring) \([^)]*\)", "", text)))
+# bot_temporal_*는 서버가 내는 지표가 아님. 출처는 restart_alert_metrics_are_collected가 봄
+read = {name for name in read if not name.startswith("bot_temporal_")}
 errors, keeps = [], {}
 for target, config in configs.items():
     jobs = {j["job_name"]: j for j in config["scrape_configs"]}
@@ -120,6 +122,92 @@ for target, config in configs.items():
 if keeps["helm"] != keeps["compose"]:
     errors.append("Helm과 Compose가 남기는 지표가 다름")
 print("\n".join(errors) or f"지표 {len(read)}개")
+sys.exit(1 if errors else 0)
+PY
+}
+
+# internode CA의 갱신 시각과 서버의 시작 시각(alerts/temporal-tls.yaml)은 두 대상의 출처가 달라 같은 이름으로 모이는지 봄
+restart_alert_metrics_are_collected() {
+  render || return 1
+  config_map prometheus prometheus.yaml | yq -o=json . >"$tmp/helm-prometheus.json" &&
+    docker compose --env-file env/local.env -f compose/compose.yaml config --format json >"$tmp/compose.json" &&
+    PYTHONUTF8=1 python3 - "$tmp" <<'PY'
+import json
+import re
+import sys
+
+tmp = sys.argv[1]
+start, ca = "bot_temporal_server_start_time_seconds", "bot_temporal_internode_ca_not_before_seconds"
+rules = open("alerts/temporal-tls.yaml", encoding="utf-8").read()
+errors = []
+if set(re.findall(r"\bbot_temporal_[a-z_]+", rules)) != {start, ca}:
+    errors.append("규칙이 읽는 이름이 다름")
+
+jobs = {j["job_name"]: j for j in json.load(open(f"{tmp}/helm-prometheus.json", encoding="utf-8"))["scrape_configs"]}
+
+
+# relabel: Prometheus의 keep과 replace만 따라 함. 버리면 None
+def relabel(job, labels):
+    labels = dict(labels)
+    for r in jobs[job]["metric_relabel_configs"]:
+        value = ";".join(labels.get(k, "") for k in r.get("source_labels", []))
+        match = re.fullmatch(r.get("regex", "(.*)"), value)
+        if r.get("action", "replace") == "keep":
+            if not match:
+                return None
+        elif match:
+            labels[r["target_label"]] = r.get("replacement", match.group(1) if match.groups() else value)
+    return labels
+
+
+server = jobs["temporal-server-start"]
+if server.get("metrics_path") != "/metrics/resource" or server.get("honor_timestamps") is not False:
+    errors.append("kubelet의 시작 시각을 받을 수 없는 설정")
+for service in ("frontend", "history", "matching", "worker"):
+    pod = f"bot-platform-temporal-{service}-abc"
+    got = relabel("temporal-server-start", {"__name__": "container_start_time_seconds", "namespace": "bot-platform",
+                                            "pod": pod, "container": f"temporal-{service}"})
+    if not got or got["__name__"] != start or got.get("instance") != pod:
+        errors.append(f"{service}: 시작 시각 {got}")
+for namespace, container in (("bot-platform", "temporal-web"), ("bot-platform", "admin-tools"), ("other", "temporal-history")):
+    if relabel("temporal-server-start", {"__name__": "container_start_time_seconds", "namespace": namespace,
+                                         "pod": "p", "container": container}):
+        errors.append(f"서버가 아닌 컨테이너를 남김: {namespace}/{container}")
+
+cert = {"__name__": "certmanager_certificate_not_before_timestamp_seconds", "namespace": "bot-platform",
+        "name": "temporal-internode-ca"}
+if (relabel("cert-manager", cert) or {}).get("__name__") != ca:
+    errors.append("CA의 갱신 시각을 남기지 않음")
+if relabel("cert-manager", {**cert, "name": "temporal-internode-tls"}) or relabel("cert-manager", {**cert, "namespace": "other"}):
+    errors.append("CA가 아닌 인증서의 갱신 시각을 남김")
+expiry = {**cert, "__name__": "certmanager_certificate_expiration_timestamp_seconds", "name": "temporal-web-tls"}
+if relabel("cert-manager", expiry) != expiry:
+    errors.append("만료 시각이 바뀌거나 버려짐")
+
+compose = json.load(open(f"{tmp}/compose.json", encoding="utf-8"))
+services = compose["services"]
+temporal, node = services["temporal"], services["node-exporter"]
+command = temporal["command"][-1]
+written = re.search(r"^ *start=(\S+)/[^/\s]+\.prom$", command, flags=re.M)
+if not written or start + "{instance=" not in command.replace("\\", ""):
+    errors.append("Compose의 서버가 시작 시각을 쓰지 않음")
+else:
+    source = [v["source"] for v in temporal.get("volumes", []) if v["target"] == written.group(1)]
+    read = [v["target"] for v in node["volumes"] if v.get("source") in source]
+    if not read or f"--collector.textfile.directory={read[0]}" not in node["command"]:
+        errors.append("node-exporter가 시작 시각 파일을 읽지 않음")
+    if temporal["depends_on"].get("secrets-owner", {}).get("condition") != "service_completed_successfully":
+        errors.append("시작 시각 폴더의 소유자를 바꾸기 전에 서버가 뜸")
+    owner = services["secrets-owner"]
+    target = [v["target"] for v in owner["volumes"] if v.get("source") in source]
+    if not target or f"chown 1000:1000 {target[0]}" not in owner["command"][-1]:
+        errors.append("서버 사용자가 시작 시각 폴더에 쓰지 못함")
+path = next((v["target"] for v in node["volumes"] if v.get("source", "").endswith("/temporal-internode-ca.prom")), "")
+if not path.endswith(".prom") or f"--collector.textfile.directory={path.rsplit('/', 1)[0]}" not in node["command"]:
+    errors.append("node-exporter가 CA의 갱신 시각 파일을 읽지 않음")
+if ca not in open("compose/tls/certs.sh", encoding="utf-8").read():
+    errors.append("certs.sh가 CA의 갱신 시각을 쓰지 않음")
+print("\n".join(errors) or "모두 모음")
 sys.exit(1 if errors else 0)
 PY
 }
@@ -342,6 +430,7 @@ stopped_server_fires_service_missing() {
 
 if [ "$mode" != live ]; then
   run rules_pass_their_tests every_alert_has_both_cases helm_reads_the_same_files scrapes_keep_what_rules_read \
+    restart_alert_metrics_are_collected \
     queue_names_keep_hyphens network_policies_open_the_metrics_port compose_metrics_network_is_separate \
     compose_prometheus_listens_on_loopback network_policies_close_prometheus \
     standby_has_no_temporal_rules dashboard_reads_recorded_names

@@ -159,6 +159,32 @@ compose_names_and_sans_match_chart() {
   done
 }
 
+# internode CA의 갱신 시각 파일은 CA의 인증서와 같고 CA를 바꾸면 따라 바뀜. node-exporter가 파일 하나를 붙이므로 같은 파일에 씀
+compose_writes_internode_ca_time() {
+  local dir=$tmp/ca-time first
+  "$certs" issue "$dir" >/dev/null && ca_time_matches "$dir" || return 1
+  ln "$dir/temporal-internode-ca.prom" "$dir/mounted" || return 1
+  first=$(cat "$dir/temporal-internode-ca.prom")
+  "$certs" issue "$dir" >/dev/null && [ "$(cat "$dir/temporal-internode-ca.prom")" = "$first" ] ||
+    fail "CA가 그대로인데 시각이 바뀜" || return 1
+  sleep 1
+  rm "$dir"/temporal-internode-ca.crt "$dir"/temporal-internode-ca.key && "$certs" issue "$dir" >/dev/null &&
+    ca_time_matches "$dir" || return 1
+  [ "$(cat "$dir/temporal-internode-ca.prom")" != "$first" ] || fail "새 CA의 시각이 옛것과 같음" || return 1
+  [ "$dir/temporal-internode-ca.prom" -ef "$dir/mounted" ] || fail "파일을 바꿔 넣음"
+}
+
+# ca_time_matches <디렉터리>
+ca_time_matches() {
+  local file=$1/temporal-internode-ca.prom name value
+  read -r name value <"$file" && [ "$name" = bot_temporal_internode_ca_not_before_seconds ] || fail "지표: $(cat "$file")" || return 1
+  # 그 시각의 1초 뒤에는 유효하고 1초 전에는 아직 아님
+  openssl verify -attime $((value + 1)) -CAfile "$1/temporal-internode-ca.crt" "$1/temporal-internode-ca.crt" >/dev/null 2>&1 &&
+    ! openssl verify -attime $((value - 1)) -CAfile "$1/temporal-internode-ca.crt" "$1/temporal-internode-ca.crt" >/dev/null 2>&1 ||
+    fail "CA의 시작 시각과 다름: $value" || return 1
+  [ -n "$(find "$file" -perm 644)" ] || fail "node-exporter 사용자가 읽지 못함"
+}
+
 compose_keys_are_private() {
   local open
   open=$(find "$tmp/compose" -name '*.key' ! -perm 600)
@@ -553,7 +579,7 @@ for t in renders_same_certificates issuer_follows_values lifetime_is_90_days_and
   certificates_match_consumers schema_rejects_bad_certificate compose_names_and_sans_match_chart \
   compose_keys_are_private compose_check_rejects_san_mismatch compose_check_rejects_expiring_and_expired \
   compose_check_rejects_broken_files compose_check_rejects_wrong_usage compose_issue_replaces_only_failing compose_failed_issue_keeps_files \
-  compose_uses_given_ca compose_internode_has_its_own_ca compose_failed_ca_change_keeps_files compose_company_ca_needs_args compose_stale_ca_key_needs_args \
+  compose_uses_given_ca compose_writes_internode_ca_time compose_internode_has_its_own_ca compose_failed_ca_change_keeps_files compose_company_ca_needs_args compose_stale_ca_key_needs_args \
   compose_self_signed_renews_without_args compose_unreadable_certificate_list_fails; do
   run "$t" "$t"
 done

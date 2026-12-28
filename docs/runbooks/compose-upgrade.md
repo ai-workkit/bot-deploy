@@ -5,6 +5,10 @@
 - 모든 단계는 `docs/runbooks/compose-upgrade.sh`로 실행. `docker compose`와 `yq`(mikefarah v4)가 필요하고 배포에 쓰는 계정으로 저장소 루트에서 실행
 - 아래 `env`는 배포할 때 주는 env 파일. 사내 서버는 `env/company.env env/company.private.env`, 맥은 `env/local.env`
 
+## 처음 한 번
+
+- `<BOT_SECRETS_DIR>/temporal-internode-ca.prom`이 없는 서버는 `compose/deploy.sh` 전에 root로 [`certs.sh issue`](temporal/certificate-expiry.md#compose)를 한 번 실행. node-exporter가 이 파일을 붙여 없으면 배포가 실패함
+
 ## 순서
 
 1. 이미지 다이제스트만 바꾸는 PR을 만들고 CI를 통과시켜 병합. 설정 변경은 다른 PR로 나눔

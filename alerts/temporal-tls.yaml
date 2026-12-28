@@ -16,6 +16,26 @@ groups:
         labels: {severity: page}
         annotations:
           summary: "{{ $labels.instance }}: Temporal이 쓰는 인증서 {{ $value }}개가 만료됨. 새 접속이 모두 실패함"
+      # 서버는 접속하는 쪽으로 쓰는 CA를 시작할 때만 읽음. cert-manager는 만료 180일 전에 갱신하므로 갱신 직후에 알려 그 기간을 모두 남김
+      # 시각 둘의 출처는 Helm과 Compose의 수집 설정이 같은 이름으로 맞춤
+      - alert: TemporalServerStartedBeforeInternodeCA
+        expr: |
+          max by (instance) (bot_temporal_server_start_time_seconds)
+          < on () group_left () max(bot_temporal_internode_ca_not_before_seconds)
+        for: 1h
+        labels: {severity: ticket}
+        annotations:
+          summary: "{{ $labels.instance }}: 지금의 internode CA가 나오기 전에 시작한 서버. 하나씩 다시 띄움"
+      # 두 시각 가운데 하나라도 없으면 위 경보가 울리지 않음. 마지막 줄은 일부 서버의 시작 시각만 빠진 경우
+      - alert: TemporalInternodeCARestartMetricsMissing
+        expr: |
+          absent(bot_temporal_internode_ca_not_before_seconds > 0)
+          or absent(bot_temporal_server_start_time_seconds)
+          or (max by (instance) (certificates_expiring) unless on (instance) bot_temporal_server_start_time_seconds)
+        for: 15m
+        labels: {severity: ticket}
+        annotations:
+          summary: "{{ with $labels.instance }}{{ . }}: {{ end }}internode CA의 갱신 시각이나 서버의 시작 시각이 15분 동안 없음"
       - alert: TemporalCertificateMetricsMissing
         expr: absent(certificates_expiring)
         for: 15m

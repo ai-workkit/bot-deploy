@@ -55,8 +55,17 @@ services:
       - --collector.filesystem.mount-points-include=^/volumes/.+
       - --collector.textfile
       - --collector.textfile.directory=/metrics
+      - --collector.textfile.directory=/metrics-temporal-start
+      - --collector.textfile.directory=/metrics-internode-ca
     volumes:
+      # certs.sh issue가 쓰는 internode CA의 갱신 시각. 비밀값이 아니라 secrets에 두지 않음
+      - type: bind
+        source: ${BOT_SECRETS_DIR:?}/temporal-internode-ca.prom
+        target: /metrics-internode-ca/temporal-internode-ca.prom
+        read_only: true
+        bind: {create_host_path: false}
       - pg-metrics:/metrics:ro
+      - temporal-start:/metrics-temporal-start:ro
       - ${RUNTIME_PG_DATA:?}:/volumes/runtime-pg/data:ro
       - ${RUNTIME_PG_WAL:?}:/volumes/runtime-pg/wal:ro
       - ${ONTOLOGY_PG_DATA:?}:/volumes/ontology-pg/data:ro
@@ -90,7 +99,7 @@ services:
   # Postgres나 exporter를 기다리지 않음. 떠 있지 않은 것이 경보의 대상
   prometheus:
     <<: *common
-    labels: {bot-platform.config: "9430279cc385"}
+    labels: {bot-platform.config: "f11c024fd322"}
     image: docker.io/prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     user: "1001:1001"
     command:

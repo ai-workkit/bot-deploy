@@ -6,6 +6,7 @@ services:
       - sh
       - -euc
       - |
+        chown 1000:1000 /temporal-start
         cd /secrets
         own() {
           uid=$$1; shift
@@ -24,5 +25,7 @@ services:
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
     security_opt: ["no-new-privileges:true"]
     logging: {driver: json-file, options: {max-size: 10m, max-file: "5"}}
-    volumes: [{type: bind, source: "${BOT_SECRETS_DIR:?}", target: /secrets, bind: {create_host_path: false}}]
+    volumes:
+      - {type: bind, source: "${BOT_SECRETS_DIR:?}", target: /secrets, bind: {create_host_path: false}}
+      - temporal-start:/temporal-start
     deploy: {resources: {limits: {cpus: "0.25", memory: 32M, pids: 16}}}

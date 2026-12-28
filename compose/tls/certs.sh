@@ -82,6 +82,19 @@ new_ca() {
     -subj "/CN=$cn" -keyout "$2" -out "$3" -addext keyUsage=critical,keyCertSign,cRLSign
 }
 
+# write_ca_metric <디렉터리>: internode CA가 나온 시각. 그보다 먼저 시작한 서버를 alerts/temporal-tls.yaml이 알림
+# node-exporter 컨테이너가 이 파일 하나를 붙이므로 옮겨 넣지 않고 제자리에 씀. 비밀값이 아니어서 그 사용자가 읽게 둠
+write_ca_metric() {
+  local start epoch file=$1/temporal-internode-ca.prom
+  start=$(openssl x509 -in "$1/temporal-internode-ca.crt" -noout -startdate) || return 1
+  start=${start#notBefore=}
+  # GNU date와 BSD date
+  epoch=$(LC_ALL=C date -u -d "$start" +%s 2>/dev/null) ||
+    epoch=$(LC_ALL=C date -u -j -f '%b %d %T %Y %Z' "$start" +%s) || return 1
+  echo "bot_temporal_internode_ca_not_before_seconds $epoch" >"$file"
+  chmod 644 "$file"
+}
+
 # 새 파일은 모두 임시 폴더에서 만들고 검사함. 하나라도 실패하면 <디렉터리>를 바꾸지 않음
 issue() {
   local out=$1 given_crt=${2:-} given_key=${3:-} list name san eku new ca ca_key issued=
@@ -137,6 +150,7 @@ issue() {
   done
   mkdir -p "$out"
   cp -R "$new/." "$out/"
+  write_ca_metric "$out"
   for name in $issued; do
     echo "발급 $name"
   done

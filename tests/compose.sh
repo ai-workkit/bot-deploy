@@ -136,6 +136,8 @@ def host_mounts():
     table["monitor-owner"] = {f"{data}/prometheus": False, f"{data}/alertmanager": False}
     table["pg-audit"]["/var/lib/docker/containers"] = True
     table["secrets-owner"] = {server_secrets: False, local_secrets: False}
+    # internode CA의 갱신 시각 파일. 비밀값 폴더에서 이 파일 하나만 붙임
+    table["node-exporter"].update({f"{d}/temporal-internode-ca.prom": True for d in (server_secrets, local_secrets)})
     return table
 
 
@@ -680,14 +682,14 @@ for name, s in p["services"].items():
     s["volumes"] = [{"type": "bind", "source": x, "target": f"/m/{i}"} for i, x in enumerate(others)]
     want += [f"{name}: 허용 범위 밖 호스트 마운트: {x}" for x in others]'
 }
-# node-exporter 9, <이름>-backup의 데이터·WAL 8, pg-audit의 컨테이너 로그 1
+# node-exporter 10, <이름>-backup의 데이터·WAL 8, pg-audit의 컨테이너 로그 1
 rejects_read_only_mount_with_write() {
   company_rejects '
 for name, s in p["services"].items():
     for v in s.get("volumes", []):
         if v["type"] == "bind" and v.pop("read_only", False):
             want.append(f"{name}: 읽기 전용이 아닌 호스트 마운트: " + v["source"])
-assert len(want) == 18, len(want)'
+assert len(want) == 19, len(want)'
 }
 # major_folder <키=값>...: 사내 예시 값 뒤에 더해 check를 돌림
 major_folder() {
