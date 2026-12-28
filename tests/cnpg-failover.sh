@@ -589,6 +589,81 @@ primary_node_isolation_promotes_without_loss() {
   rejoined "$old"
 }
 
+# runbook_sh <파일> <## 제목>: 그 절의 sh 블록. 리허설이 런북에 적힌 명령을 그대로 실행함
+runbook_sh() {
+  awk -v want="## $2" '
+    /^```/ { if (inside && code) { code = 0 } else if (inside && $0 == "```sh") { code = 1 } next }
+    !code && /^## / { inside = ($0 == want); if (inside) found = 1; next }
+    code { print }
+    END { exit !found }' "$1"
+}
+
+bypass=docs/runbooks/postgres/plugin-bypass.md
+
+# run_runbook <## 제목>...: 「명령 준비」의 함수와 각 절의 명령을 한 셸에서 실행
+run_runbook() {
+  local section
+  {
+    printf 'set -e\n'
+    runbook_sh docs/runbooks/postgres/README.md "명령 준비" | sed -n '/^pg=/,/^sql() /p' | sed "s/^pg=.*/pg=$pg/"
+    for section in "$@"; do
+      runbook_sh "$bypass" "$section" || { echo "런북에 없는 절: $section" >&2; return 1; }
+    done
+  } >"$tmp/runbook.sh" || return 1
+  (cd "$tmp" && bash runbook.sh)
+}
+
+plugin_ready() {
+  [ -n "$(k get deployment -l app.kubernetes.io/name=plugin-barman-cloud \
+    -o jsonpath='{.items[0].status.readyReplicas}')" ]
+}
+
+scale_plugin() { k scale deployment -l app.kubernetes.io/name=plugin-barman-cloud --replicas="$1" >/dev/null; }
+
+archived_count() { sql "$(status currentPrimary)" 'SELECT archived_count FROM pg_stat_archiver'; }
+
+archived_more_than() { [ "$(archived_count)" -gt "$1" ]; }
+
+# 플러그인이 멈춘 채 주 서버를 잃으면 승격하지 않고, 런북대로 떼면 승격, 다시 붙이면 새 백업까지 됨
+plugin_down_runbook_promotes_and_backs_up() {
+  local old fault detached promoted count replicas
+  old=$(status currentPrimary)
+  replicas=$(k get deployment -l app.kubernetes.io/name=plugin-barman-cloud -o jsonpath='{.items[0].spec.replicas}')
+  scale_plugin 0 || return 1
+  wait_until 60 "플러그인 파드 종료" plugin_gone || return 1
+  fault=$(now_ms) || return 1
+  k delete pod "$old" --grace-period=1 --wait=false >/dev/null || return 1
+  sleep 90
+  [ "$(status currentPrimary)" = "$old" ] || { echo "플러그인 없이 자동 승격함. 런북의 전제가 바뀜"; return 1; }
+  echo "측정 플러그인 중단: 90초 동안 승격하지 않음($(status phase))"
+
+  detached=$(now_ms) || return 1
+  run_runbook "2. 플러그인을 떼고 승격" || return 1
+  promoted=$(now_ms) || return 1
+  [ "$(status currentPrimary)" != "$old" ] || return 1
+  wait_until 60 "쓰기 재개" confirmed_after "$promoted" || return 1
+  verify_commits "$(status currentPrimary)" || return 1
+  echo "측정 플러그인 떼고 승격: 장애 뒤 $(((detached - fault) / 1000))초에 뗌, 떼고 $(((promoted - detached) / 1000))초에 승격," \
+    "확인된 커밋 $(wc -l <"$tmp/confirmed" | tr -d ' ')건 유실 0건"
+  # 런북의 「잃는 것」: 뗀 동안에도 아카이브가 성공으로 세어짐
+  count=$(archived_count) || return 1
+  sql "$(status currentPrimary)" 'SELECT pg_switch_wal()' >/dev/null || return 1
+  wait_until 60 "뗀 동안의 아카이브 횟수 증가" archived_more_than "$count" || return 1
+  k logs "$(status currentPrimary)" -c postgres | grep -i 'skip.*archiv' | tail -n 1 | cut -c1-300
+
+  scale_plugin "$replicas" || return 1
+  wait_until 180 "플러그인 준비" plugin_ready || return 1
+  run_runbook "3. 플러그인을 다시 붙이기" "4. 새 전체 백업" || return 1
+  echo "측정 다시 붙이고 새 백업: 장애 뒤 $((($(now_ms) - fault) / 1000))초"
+  wait_until 300 "3인스턴스 정상" healthy || return 1
+  k wait "cluster/$pg" --for=condition=ContinuousArchiving --timeout=180s || return 1
+  verify_commits "$(status currentPrimary)"
+}
+
+plugin_gone() {
+  [ -z "$(k get pod -l app.kubernetes.io/name=plugin-barman-cloud -o name)" ]
+}
+
 live_comparison_catches_deleted_row() {
   local primary id
   primary=$(status currentPrimary)
@@ -635,5 +710,6 @@ step commit_waits_without_standby
 step start_writer
 step primary_pod_delete_promotes_without_loss
 step primary_node_isolation_promotes_without_loss
+step plugin_down_runbook_promotes_and_backs_up
 step live_comparison_catches_deleted_row
 echo "${run}개 실행, 0개 실패"

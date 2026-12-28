@@ -15,6 +15,7 @@
 
 - 조건: 같은 조건의 `plugin-barman-cloud` 파드
 - [확인](#확인)에서 플러그인 파드와 `barman-cloud-server-tls`를 보고 [되살리기](#되살리기)
+- 되살리지 못한 채 주 서버를 잃었으면 [플러그인을 떼고 승격](plugin-bypass.md)
 - 파드가 `Ready`인데 울리면 Prometheus에서 파드의 8080으로 가는 길을 봄(`NetworkPolicy` `allow-barman-plugin`, `--metrics-bind-address`). 운영자 경보도 같음
 
 ## 확인

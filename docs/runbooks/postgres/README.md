@@ -39,6 +39,7 @@
 | `TemporalServerStartedBeforeInternodeCA` | [internode CA 갱신 뒤 재시작](../temporal/certificate-expiry.md#temporalserverstartedbeforeinternodeca) | A, C |
 | `TemporalInternodeCARestartMetricsMissing` | [재시작 경보의 지표 없음](../temporal/certificate-expiry.md#temporalinternodecarestartmetricsmissing) | A, C |
 | 경보 전의 `failed calling webhook "mcluster.cnpg.io"`, 조정이 멈춤 | [운영자 장애](operator-down.md) | A |
+| 백업 플러그인을 되살리지 못한 채 주 서버를 잃음 | [플러그인을 떼고 승격](plugin-bypass.md) | A |
 | 잘못된 쓰기나 마이그레이션 | [시점 복구](../postgres-cnpg-restore.md), C는 [백업 복구](../postgres-compose-restore.md#특정-시각으로-복구) | A, C |
 | 서버를 잃음 | [수동 승격](../postgres-manual-promote.md), 1대면 [백업 복구](../postgres-compose-restore.md) | C |
 | 데이터센터를 잃음 | [데이터센터 전환](../postgres-dr.md) | A |

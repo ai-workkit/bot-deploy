@@ -61,6 +61,7 @@
   - liveness probe의 종료 유예 기본값(lease 시간의 1/3)이 5초에서 3초가 됨. 이미 있는 클러스터는 이 값이 파드 spec에 들어 있어 롤링 업데이트와 switchover가 한 번 일어남
 - CNPG 운영자 둘은 `topologySpreadConstraints`로 서로 다른 노드에 둠. 주 서버의 노드에 운영자가 모두 있으면 그 노드가 죽을 때 승격을 지시할 운영자가 없음
 - 운영자가 Barman 플러그인에 닿지 못하면 조정 전체가 멈춰 장애 조치도 하지 않음. 플러그인을 2개로 두어도 두 파드의 노드를 함께 잃으면 다른 노드에 다시 뜰 때까지 승격이 늦음. [첫 리허설](../runbooks/postgres/rehearsals.md#2026-12-25-형태-a)에서 확인
+  - 자동으로 우회하지 않음. 플러그인을 떼면 WAL 보관이 끊기기 때문. 되살리지 못하면 사람이 [플러그인을 떼고 승격](../runbooks/postgres/plugin-bypass.md)
 - `switchoverDelay` 안에 종료 체크포인트가 끝나지 않으면 immediate shutdown으로 넘어가고, 새 주 서버에 도달하지 못한 WAL은 잃을 수 있음
 - `temporal_visibility`는 CNPG `Database` 리소스로 만듦
 
