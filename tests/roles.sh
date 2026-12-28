@@ -218,11 +218,17 @@ migrate_rejects_unverified_server() {
     refuses 'certificate is valid for' migrate runtime bot-approval runtime-pg verify-full &&
     is 0 "$(admin runtime -c "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")"
 }
+# bot-migrate의 기록이 없는 빈 DB. 배포 전에 권한 SQL만 실행해도 표가 없다고 실패하지 않음
+grants_run_before_first_migration() {
+  is t "$(admin ontology -c "SELECT to_regclass('bot_migrate.history') IS NULL")" &&
+    { echo 'SET ROLE ontology;' && cat sql/roles/ontology.sql; } | admin ontology -f -
+}
 migrations_apply_grants() {
   migrate runtime bot-approval runtime-pg-rw verify-full && migrate ontology ontology ontology-pg-rw verify-full &&
     # 적용할 파일이 없는 배포도 권한을 다시 맞춤
     admin runtime -c 'GRANT DELETE ON approval_proposals TO bot_runtime' &&
-    migrate runtime bot-approval runtime-pg-rw verify-full
+    migrate runtime bot-approval runtime-pg-rw verify-full &&
+    migrate ontology ontology ontology-pg-rw verify-full
 }
 
 proposal="INSERT INTO approval_proposals (id, expires_at, required, card_sha256, content_sha256) VALUES"
@@ -272,7 +278,24 @@ sync_writes_only_its_columns() {
 }
 # ontology 저장소의 액션 기록 표. 앞의 다섯은 서비스가 더하고 뒤의 셋은 트리거만 씀
 action_records=(obj_proposal obj_approval obj_execution obj_outcome proposal_event)
-action_tables=("${action_records[@]}" action_ref action_log action_log_head)
+action_histories=(obj_proposal_history obj_approval_history obj_execution_history obj_outcome_history)
+action_tables=("${action_records[@]}" action_ref action_log action_log_head "${action_histories[@]}")
+# 목록의 표 하나라도 이름이 바뀌면 배포의 마이그레이션이 그 이름을 적고 실패해야 함. 되돌리면 통과
+missing_action_table_fails_migrate() {
+  local table
+  for table in "${action_tables[@]}"; do
+    admin ontology -c "ALTER TABLE $table RENAME TO renamed_$table" &&
+      refuses "액션 기록 표가 없음: $table " migrate ontology ontology ontology-pg-rw verify-full &&
+      admin ontology -c "ALTER TABLE renamed_$table RENAME TO $table" || return 1
+  done
+  # 빠진 이름을 모두 적음. 같은 이름의 뷰는 표가 아님
+  admin ontology -c 'ALTER TABLE action_ref RENAME TO renamed_action_ref' -c 'CREATE VIEW action_ref AS SELECT 1 AS id' \
+    -c 'ALTER TABLE action_log RENAME TO renamed_action_log' &&
+    refuses '액션 기록 표가 없음: action_log, action_ref ' migrate ontology ontology ontology-pg-rw verify-full &&
+    admin ontology -c 'DROP VIEW action_ref' -c 'ALTER TABLE renamed_action_ref RENAME TO action_ref' \
+      -c 'ALTER TABLE renamed_action_log RENAME TO action_log' &&
+    migrate ontology ontology ontology-pg-rw verify-full
+}
 action_journal_is_append_only() {
   local table role
   for table in "${action_records[@]}"; do
@@ -285,13 +308,26 @@ action_journal_is_append_only() {
     done
     denied ontology_sync 'SET ROLE ontology_sync_github' "UPDATE $table SET note = 'x'" || return 1
   done
+  # 부모 표에서 거둔 권한은 파티션에 내려가지 않음
+  for table in "${action_histories[@]}"; do
+    for role in ontology_api ontology_derive ontology_analyst ontology_sync; do
+      denied "$role" "UPDATE monthly.${table}_default SET note = 'x'" && denied "$role" "DELETE FROM monthly.${table}_default" &&
+        denied "$role" "TRUNCATE monthly.${table}_default" || return 1
+    done
+    denied ontology_sync 'SET ROLE ontology_sync_github' "UPDATE monthly.${table}_default SET note = 'x'" || return 1
+    is 't|t|t' "$(admin ontology -c "SELECT has_table_privilege('action_audit', 'monthly.${table}_default', 'INSERT'),
+      has_table_privilege('action_audit', 'monthly.${table}_default', 'UPDATE'),
+      has_table_privilege('action_audit', 'monthly.${table}_default', 'DELETE')")" || return 1
+  done
 }
 # 서비스 역할에서 거둔 권한은 소유자로 도는 트리거와 erase_action에 영향이 없어야 함. 앞 테스트가 넣은 행을 씀
 action_journal_functions_still_work() {
   is 'approved' "$(as ontology_api 'SELECT status FROM obj_proposal')" &&
+    is '1|pending' "$(as ontology 'SELECT id, note FROM obj_proposal_history')" &&
     is '5|5|5' "$(as ontology 'SELECT (SELECT count(*) FROM action_ref), (SELECT count(*) FROM action_log), id FROM action_log_head')" &&
     denied ontology_api 'SELECT erase_action(1)' && as ontology 'SELECT erase_action(1)' &&
-    is '0|0|6' "$(as ontology 'SELECT (SELECT count(*) FROM obj_proposal), (SELECT count(*) FROM action_ref), id FROM action_log_head')"
+    is '0|0|6' "$(as ontology 'SELECT (SELECT count(*) FROM obj_proposal), (SELECT count(*) FROM action_ref), id FROM action_log_head')" &&
+    is 0 "$(as ontology 'SELECT count(*) FROM obj_proposal_history')"
 }
 # 앞의 두 테스트가 남긴 기록. 소유자의 수정도 남아야 함
 # 서비스가 부른 SECURITY DEFINER 트리거의 쓰기는 pgAudit이 남기지 않아 소유자의 쓰기로 연쇄 표를 봄
@@ -305,7 +341,7 @@ action_journal_writes_are_audited() {
       { grep AUDIT "$tmp/audit" | tail -n 5; echo "$1의 $2 기록이 없음: $3"; return 1; }
   }
   for table in "${action_records[@]}"; do audit_has ontology_api INSERT "$table" || return 1; done
-  for table in "${action_records[@]}" action_ref; do audit_has ontology DELETE "$table" || return 1; done
+  for table in "${action_records[@]}" action_ref "${action_histories[@]}"; do audit_has ontology DELETE "$table" || return 1; done
   audit_has ontology UPDATE obj_outcome && audit_has ontology INSERT action_log &&
     audit_has ontology UPDATE action_log_head || return 1
   if grep 'AUDIT: OBJECT' "$tmp/audit" | grep 'public.service'; then echo "대상이 아닌 표가 기록됨"; return 1; fi
@@ -449,7 +485,8 @@ make_secrets "$tmp" || exit 2
 printf '%s\n' "BOT_SECRETS_DIR=$tmp/secrets" PG_INIT=allow POSTGRES_BACKUP_ENDPOINT_URL=none >"$tmp/test.env"
 run roles_match_everywhere database_roles_are_unprivileged chart_rejects_role_attributes migrate_job_verifies_server \
   pgbouncer_verifies_servers emergency_rejects_bad_requests superuser_commands_pin_search_path \
-  compose_starts migrate_rejects_unverified_server migrations_apply_grants bot_approval_works \
+  compose_starts migrate_rejects_unverified_server grants_run_before_first_migration migrations_apply_grants \
+  missing_action_table_fails_migrate bot_approval_works \
   bot_approval_cannot_delete_or_ddl other_service_cannot_write other_database_is_closed sync_writes_only_its_columns \
   action_journal_is_append_only action_journal_functions_still_work action_journal_writes_are_audited \
   plaintext_is_refused client_refuses_unverified_server pgbouncer_requires_tls_and_service_role password_change_applies_on_deploy app_plants_functions \
