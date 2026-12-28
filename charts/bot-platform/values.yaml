@@ -782,6 +782,10 @@ langfuse:
         enabled: true
         periodSeconds: 10
         failureThreshold: 90
+      # 배포 제한 시간(progressDeadlineSeconds)의 기본 10분은 위 15분보다 짧아 첫 마이그레이션 중에 배포가 실패로 표시됨
+      # 차트 2.4.1에는 그 값의 자리가 없고 revisionHistoryLimit은 따옴표 없이 출력되므로 둘째 줄이 Deployment의 spec이 됨
+      # startupProbe보다 짧거나 같으면 렌더링이 실패함
+      revisionHistoryLimit: "10\n  progressDeadlineSeconds: 1200"
       pod:
         additionalEnv:
           # 로그인은 SSO만. 새 사용자는 읽기만 함

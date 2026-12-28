@@ -118,6 +118,7 @@ Langfuse는 받은 trace를 통째로 버킷 `langfuse-events`에도 올리므�
 - 모델 호출은 게이트웨이가 맡으므로 Langfuse의 LLM 연결에 공급사 API 키를 넣지 않음
 - Langfuse 이미지는 3.167.0 이상. 낮은 태그는 렌더링과 `tests/obs.sh`에서 실패
 - 첫 시작에는 web이 Postgres와 ClickHouse 마이그레이션을 함께 돌림. 도중에 파드가 죽으면 ClickHouse 쪽이 `Dirty database version`으로 남아 다시 떠도 시작하지 못하므로 `startupProbe`로 15분까지 기다림
+- `langfuse-web`의 `progressDeadlineSeconds`는 1200초. 기본 600초면 파드가 기다리는 중에 Argo CD 동기화와 `kubectl rollout status`가 실패로 끝남. 차트 2.4.1과 2.4.3에는 이 값의 자리가 없어, 따옴표 없이 출력되는 `langfuse.langfuse.web.revisionHistoryLimit`에 둘째 줄로 적음. `startupProbe`가 기다리는 시간보다 길지 않으면 렌더링이 실패함
 - IdP 주소를 바꾸면 `bot-platform-langfuse-web`을 다시 시작해야 반영됨. ConfigMap이 바뀌어도 하위 차트의 파드는 다시 뜨지 않음
 
 ## 검사
