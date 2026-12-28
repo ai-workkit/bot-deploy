@@ -9,3 +9,16 @@
 \ir login.sql
 \set role bot_runtime
 \ir login.sql
+-- bot-runtime의 프로세스마다 하나. 접속 상한은 values.yaml의 connectionLimit과 같음
+\set role bot_gateway
+\ir login.sql
+ALTER ROLE bot_gateway CONNECTION LIMIT 4;
+\set role bot_dispatcher
+\ir login.sql
+ALTER ROLE bot_dispatcher CONNECTION LIMIT 4;
+\set role bot_worker
+\ir login.sql
+ALTER ROLE bot_worker CONNECTION LIMIT 4;
+\set role bot_publisher
+\ir login.sql
+ALTER ROLE bot_publisher CONNECTION LIMIT 4;

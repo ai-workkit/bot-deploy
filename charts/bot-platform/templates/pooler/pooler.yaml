@@ -9,6 +9,17 @@
 {{- if lt $limit 2 }}
 {{- fail (printf "bot-platform: postgres.pooler.serverConnections.%s.%s %v을 파드 %v개로 나누면 파드마다 2개가 안 됨" $key $type $total $p.instances) }}
 {{- end }}
+{{- /* 역할 하나의 몫은 파드 상한의 절반. CONNECTION LIMIT을 둔 역할이 있으면 파드를 모두 합쳐도 그 값을 넘지 않게 줄임.
+  넘기면 한 파드가 다 가져가 다른 파드의 접속이 거부됨 */ -}}
+{{- $share := div (add $limit 1) 2 }}
+{{- range $role, $r := index $.Values.postgres.roles $key }}
+{{- with $r.connectionLimit }}
+{{- if lt (int .) (int $p.instances) }}
+{{- fail (printf "bot-platform: postgres.roles.%s.%s.connectionLimit %v이 풀의 파드 %v개보다 작음" $key $role . $p.instances) }}
+{{- end }}
+{{- $share = min $share (div (int .) $p.instances) }}
+{{- end }}
+{{- end }}
 ---
 apiVersion: postgresql.cnpg.io/v1
 kind: Pooler
@@ -37,9 +48,9 @@ spec:
       - host all {{ $key }} 0.0.0.0/0 reject
       - host all {{ $key }} ::/0 reject
     parameters:
-      # 상한은 파드마다 따로 셈. 역할 하나가 절반까지만 씀
+      # 상한은 파드마다 따로 셈. default_pool_size는 역할 하나의 몫
       max_db_connections: {{ $limit | quote }}
-      default_pool_size: {{ div (add $limit 1) 2 | quote }}
+      default_pool_size: {{ $share | quote }}
       # 아래는 compose/pgbouncer.yaml과 같은 값
       max_prepared_statements: "200"
       max_client_conn: "1000"

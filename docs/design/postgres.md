@@ -334,11 +334,11 @@ A는 CNPG `Pooler`(`charts/bot-platform/templates/pooler/`), B와 C는 같은 �
 
 | 풀 | 서버 연결 상한(파드 합계) | 사내 파드 2개일 때 파드당 | 역할 하나의 몫 |
 |---|---|---|---|
-| runtime 쓰기 | 20 | 10 | 절반 |
+| runtime 쓰기 | 20 | 10 | 2개. 파드가 1개면 4개 |
 | ontology 쓰기 | 10 | 5 | 절반(홀수는 올림) |
 | ontology 읽기 | 20 | 10 | 절반 |
 
-- 값은 `postgres.pooler.serverConnections`. 템플릿이 파드 수로 나눠 `max_db_connections`에, 그 절반을 `default_pool_size`에 넣음. `default_pool_size`만 쓰면 (역할, DB)마다 따로 세서 역할이 늘 때 합계도 늘어남
+- 값은 `postgres.pooler.serverConnections`. 템플릿이 파드 수로 나눠 `max_db_connections`에, 그 절반을 `default_pool_size`에 넣음. `CONNECTION LIMIT`을 둔 역할이 있는 클러스터는 `connectionLimit`을 파드 수로 나눈 값보다 크게 두지 않음([bot-runtime의 역할](roles.md#bot-runtime의-역할)). 한 파드가 상한을 다 가져가면 다른 파드의 접속이 거부되기 때문. runtime의 `bot_approval`도 같은 몫이 됨. 풀을 다시 배포해 파드가 하나 늘어난 동안에는 한 파드가 서버 연결을 얻지 못할 수 있음. `default_pool_size`만 쓰면 (역할, DB)마다 따로 세서 역할이 늘 때 합계도 늘어남
 - 위쪽 한계는 Postgres의 `max_connections` 100. 풀을 다시 배포하는 동안 파드가 2개에서 3개가 되므로 상한도 1.5배. ontology 주 서버는 최대 15개, runtime 주 서버는 30개를 쓰고 나머지가 마이그레이션, 복제, 백업, 지표 수집, 비상 접속의 몫. 로컬은 파드가 1개라 배포하는 동안 2배가 되고 읽기 풀도 주 서버를 봐 ontology 주 서버가 최대 60개
 - 스키마가 한 풀의 상한을 60으로 막음. 파드 2개일 때 1.5배가 90이라 100 안에 남음. 파드가 1개일 때와 두 풀을 함께 올릴 때의 합은 검사하지 않음
 - 필요한 연결 수는 초당 트랜잭션 수 × 트랜잭션 하나의 시간. 상한 10은 10ms짜리 트랜잭션 초당 1,000건에 해당하는 계산값. 봇 서비스가 아직 없어 실제 트래픽으로는 재지 않았고 20, 10, 20은 추정한 시작값

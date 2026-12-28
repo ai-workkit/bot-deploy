@@ -191,8 +191,12 @@ def server_connections_have_the_same_total():
             total = int(options["max_db_connections"])
             limit, role = (int(spec["pgbouncer"]["parameters"][k]) for k in ("max_db_connections", "default_pool_size"))
             same(limit * spec["instances"], total, f"{target} {name}의 상한 합계")
-            same(role * 2, limit + limit % 2, f"{target} {name}의 역할 몫")
-            same(int(options["pool_size"]) * 2, total, f"Compose {db}의 역할 몫")
+            if db == "runtime":
+                # 역할의 CONNECTION LIMIT을 넘지 않는 몫. 두 대상의 파드 합계가 Compose와 같음
+                same(role * spec["instances"], int(options["pool_size"]), f"{target} {name}의 역할 몫")
+            else:
+                same(role * 2, limit + limit % 2, f"{target} {name}의 역할 몫")
+                same(int(options["pool_size"]) * 2, total, f"Compose {db}의 역할 몫")
 
 
 def settings_match_compose():
@@ -314,6 +318,10 @@ def chart_rejects_bad_pool_values():
     rejects(["--set", f"{p}.zz_unknown=1"], "at '/postgres/pooler': additional properties 'zz_unknown' not allowed")
     # 나눈 값 0은 PgBouncer에서 상한 없음
     rejects(["--set", f"{p}.instances=11"], "serverConnections.ontology.ro 20을 파드 11개로 나누면")
+    # 상한이 파드 수보다 작으면 파드마다의 몫이 0이 됨. 0은 DatabaseRole에서 상한이 빠지므로 스키마가 막음
+    limit = "postgres.roles.runtime.bot_worker.connectionLimit"
+    rejects(["--set", f"{p}.instances=2", "--set", f"{limit}=1"], f"{limit} 1이 풀의 파드 2개보다 작음")
+    rejects(["--set", f"{limit}=0"], "at '/postgres/roles/runtime/bot_worker/connectionLimit'")
 
 
 TESTS = [

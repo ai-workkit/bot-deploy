@@ -37,6 +37,8 @@ components:
   pg-audit: {app.kubernetes.io/name: pg-audit, app.kubernetes.io/instance: {{ $instance }}}
   opensearch: {app.kubernetes.io/name: opensearch, app.kubernetes.io/instance: {{ $instance }}}
   migrate: {app.kubernetes.io/name: migrate, app.kubernetes.io/instance: {{ $instance }}}
+  # 외부 호스트가 없어 egress 그룹이 아닌 봇 서비스. 관문·워커·게시기는 아래 gateway, worker, outbox
+  dispatcher: {app.kubernetes.io/name: dispatcher, app.kubernetes.io/instance: {{ $instance }}}
   {{- range $group, $_ := .Values.egress.allow }}
   {{ $group }}: {bot-platform/egress: {{ $group }}}
   egress-{{ $group }}: {app.kubernetes.io/name: egress-{{ $group }}, app.kubernetes.io/instance: {{ $instance }}}
@@ -83,6 +85,11 @@ paths:
   - {from: pg-audit, to: opensearch, ports: [9200]}
   - {from: migrate, to: runtime-pg, ports: [5432]}
   - {from: migrate, to: ontology-pg, ports: [5432]}
+  # bot-runtime의 관문, 디스패처, 워커, 게시기는 풀로만 DB에 닿음
+  - {from: gateway, to: runtime-pooler-rw, ports: [5432]}
+  - {from: dispatcher, to: runtime-pooler-rw, ports: [5432]}
+  - {from: worker, to: runtime-pooler-rw, ports: [5432]}
+  - {from: outbox, to: runtime-pooler-rw, ports: [5432]}
   {{- range $group, $_ := .Values.egress.allow }}
   - {from: {{ $group }}, to: egress-{{ $group }}, ports: [3128]}
   {{- end }}

@@ -98,6 +98,57 @@ role_secrets() {
   yq -p=json -oy ".services.$1.secrets[].target" "$tmp/compose.json" | sed -n 's|^\(/run/secrets/\)\{0,1\}role-||p' | LC_ALL=C sort
 }
 
+# bot-runtime의 프로세스 <-> 역할 <-> 네트워크 구성요소. 게시기의 구성요소 이름은 egress 그룹 outbox
+runtime_processes=(gateway:bot_gateway:gateway dispatcher:bot_dispatcher:dispatcher worker:bot_worker:worker
+  publisher:bot_publisher:outbox)
+
+runtime_processes_have_their_own_roles() {
+  local entry role component pooler='{"cnpg.io/poolerName":"runtime-pooler-rw"}' secrets=()
+  # shellcheck disable=SC2119
+  render >"$tmp/chart.yaml" || return 1
+  for entry in "${runtime_processes[@]}"; do
+    IFS=: read -r _ role component <<<"$entry"
+    secrets+=("$(database_roles "select(.spec.cluster.name == \"runtime-pg\" and .spec.name == \"$role\" and .spec.login) |
+      .spec.password.secret")")
+    echo "$role: 비밀값" && is "${role//_/-}-db" "${secrets[${#secrets[@]} - 1]}" || return 1
+    echo "$component: 풀로 가는 길" && is "$pooler 5432" "$(yq -N "select(.kind == \"NetworkPolicy\" and
+      .metadata.name == \"allow-$component\") | .spec.egress[] | select(.to[0].podSelector.matchLabels.\"cnpg.io/poolerName\") |
+      (.to[0].podSelector.matchLabels | to_json(0)) + \" \" + (.ports[0].port | tostring)" "$tmp/chart.yaml")" || return 1
+  done
+  is 4 "$(printf '%s\n' "${secrets[@]}" | sort -u | wc -l | tr -d ' ')" &&
+    is 4 "$(yq -N 'select(.kind == "NetworkPolicy" and .metadata.name == "allow-runtime-pooler-rw") |
+      .spec.ingress | length' "$tmp/chart.yaml")"
+}
+
+# 역할의 상한이 SQL과 차트에서 같고, 합이 풀의 상한과 max_connections 안이며, 풀이 파드를 모두 합쳐도 역할의 상한을 넘지 않음
+runtime_role_connections_fit() {
+  local target args entry role limit sum pool max pods share
+  for target in local company; do
+    args=(-f "values-$target.yaml")
+    [ "$target" = local ] || args+=(-f tests/fixtures/values/company-site.yaml)
+    helm template bot-platform charts/bot-platform -n bot-platform "${args[@]}" >"$tmp/$target.yaml" || return 1
+    pool=$(yq '.configs.pgbouncer-config.content' compose/pgbouncer.yaml | sed -n 's/^runtime = .*max_db_connections=\([0-9]*\).*/\1/p')
+    pods=$(yq -N 'select(.kind == "Pooler" and .metadata.name == "runtime-pooler-rw") | .spec.instances' "$tmp/$target.yaml")
+    share=$(yq -N 'select(.kind == "Pooler" and .metadata.name == "runtime-pooler-rw") |
+      .spec.pgbouncer.parameters.default_pool_size' "$tmp/$target.yaml")
+    max=$(yq -N 'select(.kind == "Cluster" and .metadata.name == "runtime-pg") |
+      .spec.postgresql.parameters.max_connections // "100"' "$tmp/$target.yaml")
+    sum=0
+    for entry in "${runtime_processes[@]}"; do
+      IFS=: read -r _ role _ <<<"$entry"
+      limit=$(yq -N "select(.kind == \"DatabaseRole\" and .spec.name == \"$role\") | .spec.connectionLimit" "$tmp/$target.yaml")
+      [[ $limit =~ ^[1-9][0-9]*$ ]] || { echo "$target $role: 상한이 없음: $limit"; return 1; }
+      is "$limit" "$(sed -n "s/^ALTER ROLE $role CONNECTION LIMIT \([0-9]*\);/\1/p" sql/roles/create/runtime.sql)" || return 1
+      [ $((share * pods)) -le "$limit" ] || { echo "$target $role: 파드 ${pods}개가 $share씩이면 상한 $limit을 넘음"; return 1; }
+      sum=$((sum + limit))
+    done
+    if [ "$sum" -gt "$pool" ] || [ "$pool" -gt "$max" ]; then
+      echo "$target: 합 $sum, 풀 $pool, max_connections $max"
+      return 1
+    fi
+  done
+}
+
 database_roles_are_unprivileged() {
   is false "$(database_roles '.spec | (.superuser, .createdb, .createrole, .replication, .bypassrls)' | sort -u)" &&
     is 'ontology_sync false' "$(database_roles 'select(.spec.inRoles) | .spec.name + " " + (.spec.inherit | tostring)')" &&
@@ -243,9 +294,12 @@ bot_approval_cannot_delete_or_ddl() {
 }
 other_service_cannot_write() {
   local sql
+  local role
   for sql in "$proposal ('p2', 1, 1, 'a', 'b')" 'UPDATE approval_proposals SET run_err = NULL' 'DELETE FROM approval_proposals' \
     'TRUNCATE approval_proposals' "INSERT INTO approval_approvers VALUES ('p1', 'mallory')" 'SELECT * FROM approval_proposals'; do
-    denied bot_runtime "$sql" || return 1
+    for role in bot_runtime bot_gateway bot_dispatcher bot_worker bot_publisher; do
+      denied "$role" "$sql" || return 1
+    done
   done
 }
 other_database_is_closed() {
@@ -313,7 +367,7 @@ action_journal_writes_are_audited() {
 
 plaintext_is_refused() {
   local role db
-  for role in runtime bot_approval bot_runtime ontology ontology_api ontology_sync; do
+  for role in runtime bot_approval bot_runtime bot_gateway ontology ontology_api ontology_sync; do
     db=$(cluster_of "$role")
     refuses 'no encryption' connect "$role" "host=$db-pg-rw dbname=$db sslmode=disable" -c 'SELECT 1' || return 1
   done
@@ -337,6 +391,52 @@ pgbouncer_requires_tls_and_service_role() {
       -c 'SELECT current_user, ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()')" &&
     refuses 'SSL required' connect bot_approval "$pooled dbname=runtime sslmode=disable" -c 'SELECT 1' &&
     refuses 'authentication failed' connect runtime "$pooled dbname=runtime sslmode=verify-full" -c 'SELECT 1'
+}
+
+runtime_roles_reject_each_others_password() {
+  local entry other role theirs
+  for entry in "${runtime_processes[@]}"; do
+    IFS=: read -r _ role _ <<<"$entry"
+    is "$role" "$(as "$role" 'SELECT current_user')" &&
+      is "$role" "$(connect "$role" "$pooled dbname=runtime sslmode=verify-full" -c 'SELECT current_user')" || return 1
+    for other in "${runtime_processes[@]}"; do
+      IFS=: read -r _ theirs _ <<<"$other"
+      [ "$theirs" != "$role" ] || continue
+      refuses 'password authentication failed' with_password_of "$theirs" "$role" 'host=runtime-pg-rw' &&
+        refuses 'authentication failed' with_password_of "$theirs" "$role" 'host=pgbouncer port=6432' || return 1
+    done
+  done
+}
+# with_password_of <비밀번호의 역할> <접속할 역할> <호스트>
+with_password_of() {
+  dc exec -T -e PGPASSWORD="$(password_of "$1")" runtime-pg \
+    psql -XAtq -d "user=$2 $3 dbname=runtime sslmode=verify-full sslrootcert=$ca connect_timeout=5" -c 'SELECT 1'
+}
+gateway_sessions() { admin runtime -c "SELECT count(*) FROM pg_stat_activity WHERE usename = 'bot_gateway' AND query LIKE '%pg_sleep%'"; }
+gateway_sessions_are() { [ "$(gateway_sessions)" = "$1" ]; }
+runtime_roles_are_capped() {
+  local pids=() pid i rc=0
+  is '4|4|4|4' "$(admin runtime -c "SELECT string_agg(rolconnlimit::text, '|') FROM pg_roles
+    WHERE rolname IN ('bot_gateway', 'bot_dispatcher', 'bot_worker', 'bot_publisher')")" || return 1
+  # 풀을 거치면 상한보다 많이 보내도 오류 없이 기다림
+  for i in 1 2 3 4 5 6 7 8; do
+    connect bot_gateway "$pooled dbname=runtime sslmode=verify-full" -c 'SELECT pg_sleep(2)' >"$tmp/capped.$i" 2>&1 &
+    pids+=("$!")
+  done
+  wait_until 10 "게이트웨이의 서버 연결 4개" gateway_sessions_are 4 || rc=1
+  for pid in "${pids[@]}"; do wait "$pid" || { cat "$tmp"/capped.*; rc=1; }; done
+  # 풀을 다시 띄워 남은 서버 연결을 없앤 뒤 직접 접속으로 상한을 채움
+  dc restart -t 1 pgbouncer >/dev/null 2>&1 && up pgbouncer || return 1
+  pids=()
+  for i in 1 2 3 4; do
+    as bot_gateway 'SELECT pg_sleep(8)' >/dev/null 2>&1 &
+    pids+=("$!")
+  done
+  wait_until 10 "게이트웨이의 직접 연결 4개" gateway_sessions_are 4 || rc=1
+  refuses 'too many connections for role "bot_gateway"' as bot_gateway 'SELECT 1' || rc=1
+  is bot_worker "$(as bot_worker 'SELECT current_user')" || rc=1
+  for pid in "${pids[@]}"; do wait "$pid" || rc=1; done
+  return "$rc"
 }
 
 password_change_applies_on_deploy() {
@@ -447,12 +547,12 @@ passwords_stay_out_of_logs() {
 
 make_secrets "$tmp" || exit 2
 printf '%s\n' "BOT_SECRETS_DIR=$tmp/secrets" PG_INIT=allow POSTGRES_BACKUP_ENDPOINT_URL=none >"$tmp/test.env"
-run roles_match_everywhere database_roles_are_unprivileged chart_rejects_role_attributes migrate_job_verifies_server \
+run roles_match_everywhere runtime_processes_have_their_own_roles runtime_role_connections_fit database_roles_are_unprivileged chart_rejects_role_attributes migrate_job_verifies_server \
   pgbouncer_verifies_servers emergency_rejects_bad_requests superuser_commands_pin_search_path \
   compose_starts migrate_rejects_unverified_server migrations_apply_grants bot_approval_works \
   bot_approval_cannot_delete_or_ddl other_service_cannot_write other_database_is_closed sync_writes_only_its_columns \
   action_journal_is_append_only action_journal_functions_still_work action_journal_writes_are_audited \
-  plaintext_is_refused client_refuses_unverified_server pgbouncer_requires_tls_and_service_role password_change_applies_on_deploy app_plants_functions \
+  plaintext_is_refused client_refuses_unverified_server pgbouncer_requires_tls_and_service_role runtime_roles_reject_each_others_password runtime_roles_are_capped password_change_applies_on_deploy app_plants_functions \
   emergency_expires_and_is_recorded emergency_is_revoked_on_interrupt emergency_is_revoked_while_issuing \
   emergency_never_calls_app_functions passwords_stay_out_of_logs
 finish
