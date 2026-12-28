@@ -16,6 +16,22 @@
 {{- end -}}
 {{- $_ := include "bot-platform.image" .Values.postgres.image -}}
 {{- include "bot-platform.validate-replica" . -}}
+{{- include "bot-platform.validate-langfuse-deadline" . -}}
+{{- end -}}
+
+{{- /* langfuse-web의 배포 제한 시간은 startupProbe가 기다리는 시간보다 길어야 함. 값이 없으면 쿠버네티스 기본 600초 */ -}}
+{{- define "bot-platform.validate-langfuse-deadline" -}}
+{{- $web := .Values.langfuse.langfuse.web -}}
+{{- with $web.startupProbe -}}
+{{- if .enabled -}}
+{{- $wait := add (int .initialDelaySeconds) (mul (.periodSeconds | default 10 | int) (.failureThreshold | default 30 | int)) -}}
+{{- $line := regexFind "(?m)^  progressDeadlineSeconds: [0-9]+$" (toString $web.revisionHistoryLimit) -}}
+{{- $deadline := regexFind "[0-9]+$" $line | default "600" | int -}}
+{{- if le $deadline (int $wait) -}}
+{{- fail (printf "bot-platform: langfuse-web의 progressDeadlineSeconds %d초가 startupProbe가 기다리는 %d초보다 길지 않음. langfuse.langfuse.web.revisionHistoryLimit을 확인" $deadline (int $wait)) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 
 {{- /* 상대 데이터센터의 쓰기를 따라가는 쪽이면 true, 아니면 빈 문자열 */ -}}

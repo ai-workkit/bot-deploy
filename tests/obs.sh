@@ -427,6 +427,33 @@ def migration_is_not_killed_by_liveness(target):
 
 
 @each_target
+def progress_deadline_outlasts_migration(target):
+    # 배포 제한이 먼저 끝나면 마이그레이션 중인 배포가 실패로 표시됨. 없으면 쿠버네티스 기본 600초
+    spec = render(target)["Deployment/bot-platform-langfuse-web"]["spec"]
+    probe = spec["template"]["spec"]["containers"][0]["startupProbe"]
+    wait = probe.get("initialDelaySeconds", 0) + probe["periodSeconds"] * probe["failureThreshold"]
+    deadline = spec.get("progressDeadlineSeconds", 600)
+    check(deadline > wait, f"배포 제한 {deadline}초가 startupProbe {wait}초보다 길지 않음")
+    check(spec["revisionHistoryLimit"] == 10, f"revisionHistoryLimit: {spec['revisionHistoryLimit']}")
+
+
+def template_rejects_short_progress_deadline():
+    web = "langfuse.langfuse.web"
+
+    def deadline(seconds):
+        return ["--set-json", f'{web}.revisionHistoryLimit={json.dumps(f"10{chr(10)}  progressDeadlineSeconds: {seconds}")}']
+
+    wanted = "startupProbe가 기다리는"
+    rejects(wanted, "--set", f"{web}.revisionHistoryLimit=10")
+    rejects(wanted, *deadline(900))
+    rejects(wanted, "--set", f"{web}.startupProbe.failureThreshold=120")
+    rejects(wanted, "--set", f"{web}.startupProbe.periodSeconds=14")
+    rejects(wanted, "--set", f"{web}.startupProbe.initialDelaySeconds=300")
+    out = helm(*deadline(901))
+    check(out.returncode == 0, out.stderr)
+
+
+@each_target
 def login_is_sso_only(target):
     env = container_env(target, "Deployment/bot-platform-langfuse-web")
     check(env["AUTH_DISABLE_USERNAME_PASSWORD"] == "true", "비밀번호 로그인이 열려 있음")
@@ -924,7 +951,8 @@ TESTS = [
     compose_queue_survives_recreation, queue_keeps_what_langfuse_rejects_for_now, queue_fits_volume,
     collector_config_is_same_in_compose, schema_rejects_unsafe_collector, endpoint_comes_from_values, redaction_patterns_mask_personal_data,
     redaction_masks_sensitive_names, redaction_patterns_keep_ordinary_values, langfuse_images_are_patched, template_rejects_old_langfuse,
-    compose_env_matches_helm, worker_waits_for_clickhouse, migration_is_not_killed_by_liveness, login_is_sso_only, retention_is_same_everywhere, template_rejects_bad_retention,
+    compose_env_matches_helm, worker_waits_for_clickhouse, migration_is_not_killed_by_liveness,
+    progress_deadline_outlasts_migration, template_rejects_short_progress_deadline, login_is_sso_only, retention_is_same_everywhere, template_rejects_bad_retention,
     daily_passes_and_is_idempotent, daily_alerts_on_unmasked_data, daily_alerts_on_unmasked_names, daily_alerts_on_unmasked_private_key,
     daily_alerts_on_unmasked_places, daily_alerts_on_spans_without_events,
     daily_is_ready_only_after_passing, daily_alerts_when_trace_does_not_arrive,
