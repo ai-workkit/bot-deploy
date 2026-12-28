@@ -119,7 +119,7 @@ services:
       <<: *environment
       PG_ROLE: runtime
       PG_DATABASES: runtime
-      PG_SERVICE_ROLES: bot_approval,bot_runtime
+      PG_SERVICE_ROLES: bot_approval,bot_runtime,bot_gateway,bot_dispatcher,bot_worker,bot_publisher
       PG_INIT: ${PG_INIT:?}
     command:
       - -clisten_addresses=*
@@ -158,7 +158,7 @@ services:
 
   runtime-pg-roles:
     <<: *roles
-    labels: {bot-platform.config: "9b40ad25f467"}
+    labels: {bot-platform.config: "851054473a1c"}
     environment: {PG_ROLE: runtime}
     configs:
       - {source: postgres-roles, target: /usr/local/bin/bot-postgres-roles}
@@ -170,6 +170,10 @@ services:
       - {source: runtime-pg-app-password, target: role-runtime}
       - {source: bot-approval-db-password, target: role-bot_approval}
       - {source: bot-runtime-db-password, target: role-bot_runtime}
+      - {source: bot-gateway-db-password, target: role-bot_gateway}
+      - {source: bot-dispatcher-db-password, target: role-bot_dispatcher}
+      - {source: bot-worker-db-password, target: role-bot_worker}
+      - {source: bot-publisher-db-password, target: role-bot_publisher}
     volumes: ["runtime-pg-socket:/var/run/postgresql"]
     depends_on:
       runtime-pg: {condition: service_healthy}
@@ -472,6 +476,14 @@ secrets:
     file: ${BOT_SECRETS_DIR:?}/bot-approval-db/password
   bot-runtime-db-password:
     file: ${BOT_SECRETS_DIR:?}/bot-runtime-db/password
+  bot-gateway-db-password:
+    file: ${BOT_SECRETS_DIR:?}/bot-gateway-db/password
+  bot-dispatcher-db-password:
+    file: ${BOT_SECRETS_DIR:?}/bot-dispatcher-db/password
+  bot-worker-db-password:
+    file: ${BOT_SECRETS_DIR:?}/bot-worker-db/password
+  bot-publisher-db-password:
+    file: ${BOT_SECRETS_DIR:?}/bot-publisher-db/password
   ontology-analyst-db-password:
     file: ${BOT_SECRETS_DIR:?}/ontology-analyst-db/password
   ontology-api-db-password:

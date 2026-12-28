@@ -31,6 +31,10 @@
 | `LANGFUSE_DB_PASSWORD` | `langfuse-pg-app` / `password` | 위와 같음 |
 | `BOT_APPROVAL_DB_PASSWORD` | `bot-approval-db` / `password` | 서비스의 로그인 역할([역할](roles.md)). 쿠버네티스에서는 CNPG가 만듦 |
 | `BOT_RUNTIME_DB_PASSWORD` | `bot-runtime-db` / `password` | 위와 같음 |
+| `BOT_GATEWAY_DB_PASSWORD` | `bot-gateway-db` / `password` | 위와 같음 |
+| `BOT_DISPATCHER_DB_PASSWORD` | `bot-dispatcher-db` / `password` | 위와 같음 |
+| `BOT_WORKER_DB_PASSWORD` | `bot-worker-db` / `password` | 위와 같음 |
+| `BOT_PUBLISHER_DB_PASSWORD` | `bot-publisher-db` / `password` | 위와 같음 |
 | `ONTOLOGY_ANALYST_DB_PASSWORD` | `ontology-analyst-db` / `password` | 위와 같음 |
 | `ONTOLOGY_API_DB_PASSWORD` | `ontology-api-db` / `password` | 위와 같음 |
 | `ONTOLOGY_DERIVE_DB_PASSWORD` | `ontology-derive-db` / `password` | 위와 같음 |

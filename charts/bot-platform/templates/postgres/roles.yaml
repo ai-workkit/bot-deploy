@@ -20,6 +20,9 @@ spec:
   createrole: false
   replication: false
   bypassrls: false
+  {{- with .connectionLimit }}
+  connectionLimit: {{ . }}
+  {{- end }}
   {{- with .setRole }}
   inRoles: {{- toYaml . | nindent 4 }}
   {{- end }}
@@ -36,7 +39,7 @@ spec:
 {{- range $r.setRole }}
 {{- include "bot-platform.database-role" (merge (dict "role" . "login" false) $common) }}
 {{- end }}
-{{- include "bot-platform.database-role" (merge (dict "role" $role "login" true "setRole" $r.setRole) $common) }}
+{{- include "bot-platform.database-role" (merge (dict "role" $role "login" true "setRole" $r.setRole "connectionLimit" $r.connectionLimit) $common) }}
 {{- end }}
 {{- end }}
 {{- end }}

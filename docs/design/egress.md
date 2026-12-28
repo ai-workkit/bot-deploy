@@ -66,7 +66,7 @@ egress-<구성요소>(Envoy, 허용 목록) ──▶ 외부 호스트:443      
 1. 파드 라벨 `bot-platform/egress: <구성요소>`, Compose는 `networks: [app, egress-<구성요소>]`
 2. 환경 변수 `HTTPS_PROXY=http://egress-<구성요소>:3128`. `HTTP_PROXY`는 두지 않음(평문은 거부됨)
 3. `NO_PROXY`에 내부 이름: Helm은 `.svc,.cluster.local`과 점 없는 서비스 이름, Compose는 서비스 이름
-4. Temporal, PgBouncer, OpenSearch, Collector처럼 내부에서 부르는 곳을 `_network.tpl`의 `paths`에 더함. PgBouncer의 대상 이름은 `runtime-pooler-rw`, `ontology-pooler-rw`, `ontology-pooler-ro`이고 포트는 5432. 마이그레이션 Job(`migrate` 파드)이 `runtime-pg`와 `ontology-pg`에 닿는 경로는 이미 있음
+4. Temporal, PgBouncer, OpenSearch, Collector처럼 내부에서 부르는 곳을 `_network.tpl`의 `paths`에 더함. PgBouncer의 대상 이름은 `runtime-pooler-rw`, `ontology-pooler-rw`, `ontology-pooler-ro`이고 포트는 5432. `gateway`, `dispatcher`, `worker`, `outbox`에서 `runtime-pooler-rw`로 가는 길과 마이그레이션 Job(`migrate` 파드)이 `runtime-pg`와 `ontology-pg`에 닿는 경로는 이미 있음
 5. 새 외부 호스트는 `egress-allow.yaml`에 이유와 함께 더함
 6. Temporal 워커는 SDK 지표를 [정한 라벨과 포트](temporal.md#워커가-맞출-것)로 냄
 

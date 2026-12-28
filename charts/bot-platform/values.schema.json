@@ -2236,6 +2236,10 @@
             "items": {
               "$ref": "#/definitions/pgRoleName"
             }
+          },
+          "connectionLimit": {
+            "type": "integer",
+            "minimum": 1
           }
         }
       }

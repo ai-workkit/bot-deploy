@@ -191,8 +191,12 @@ def server_connections_have_the_same_total():
             total = int(options["max_db_connections"])
             limit, role = (int(spec["pgbouncer"]["parameters"][k]) for k in ("max_db_connections", "default_pool_size"))
             same(limit * spec["instances"], total, f"{target} {name}의 상한 합계")
-            same(role * 2, limit + limit % 2, f"{target} {name}의 역할 몫")
-            same(int(options["pool_size"]) * 2, total, f"Compose {db}의 역할 몫")
+            if db == "runtime":
+                # 역할의 CONNECTION LIMIT을 넘지 않는 몫. 두 대상의 파드 합계가 Compose와 같음
+                same(role * spec["instances"], int(options["pool_size"]), f"{target} {name}의 역할 몫")
+            else:
+                same(role * 2, limit + limit % 2, f"{target} {name}의 역할 몫")
+                same(int(options["pool_size"]) * 2, total, f"Compose {db}의 역할 몫")
 
 
 def settings_match_compose():

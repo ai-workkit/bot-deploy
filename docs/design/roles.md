@@ -7,7 +7,11 @@
 | 클러스터 | 역할 | 쓰는 곳 | 권한 |
 |---|---|---|---|
 | `runtime` | `bot_approval` | bot-approval 서비스 | `approval_proposals`, `approval_approvers`의 `SELECT`, `INSERT`. `approval_proposals`는 `rejected_by`, `rejected_at`, `claimed_at`, `finished_at`, `run_err`만 `UPDATE` |
-| `runtime` | `bot_runtime` | bot-runtime 서비스 | 접속과 스키마 `USAGE`까지. 표 권한은 표를 만드는 PR에서 더함 |
+| `runtime` | `bot_gateway` | 관문(`cmd/gateway`) | 접속과 스키마 `USAGE`까지. 표와 함수의 권한은 bot-runtime의 마이그레이션이 줌(bot-loop/bot-runtime#154). 아래 셋도 같음 |
+| `runtime` | `bot_dispatcher` | 디스패처(`cmd/dispatcher`) | |
+| `runtime` | `bot_worker` | 워커(`cmd/worker`) | |
+| `runtime` | `bot_publisher` | 게시기(`cmd/publisher`) | |
+| `runtime` | `bot_runtime` | 옛 공용 역할. 새 서비스는 쓰지 않음([옮기기](#bot_runtime에서-옮기기)) | 접속과 스키마 `USAGE`까지 |
 | `ontology` | `ontology_api` | 온톨로지 API | 표 권한은 ontology 저장소의 마이그레이션이 가짐. 아래 셋도 같음 |
 | `ontology` | `ontology_derive` | 파생 작업 | |
 | `ontology` | `ontology_analyst` | 사람의 조회 | |
@@ -22,6 +26,53 @@
 - ontology 저장소의 설계에 있는 `ontology_migrator`는 만들지 않음. DB 소유자 `ontology`가 그 일을 함([마이그레이션 계약](tasks/dp-migrate.md#마이그레이션-역할은-db-소유자))
 - `ontology_sync`에 로그인 하나만 둔 이유: 서비스마다 로그인 역할 하나라는 결정을 따름. 출처 13개에 로그인을 따로 주면 비밀번호가 12개 늘고 수집기는 접속 풀을 출처마다 가져야 함
 - 트랜잭션 풀링이라 `SET ROLE`은 다음 트랜잭션에 남지 않는다고 볼 수 없음. 트랜잭션 안에서 `SET LOCAL ROLE`을 씀
+
+## bot-runtime의 역할
+
+| 프로세스 | 역할 | 비밀값 | 접속 수 상한 | 네트워크 구성요소 |
+|---|---|---|---|---|
+| 관문 | `bot_gateway` | `bot-gateway-db` | 4 | `gateway` |
+| 디스패처 | `bot_dispatcher` | `bot-dispatcher-db` | 4 | `dispatcher` |
+| 워커 | `bot_worker` | `bot-worker-db` | 4 | `worker` |
+| 게시기 | `bot_publisher` | `bot-publisher-db` | 4 | `outbox` |
+
+- 접속 수 상한은 Postgres의 `CONNECTION LIMIT`. 서버 연결을 세며 넷의 합 16은 runtime 쓰기 풀의 상한 20과 `max_connections` 100 안. 4는 추정한 시작값
+- 서비스는 풀로만 접속함. 풀에서 역할 하나가 쓰는 서버 연결은 파드를 모두 합쳐 4개까지라 넘는 요청은 오류 없이 기다림([풀 크기](postgres.md#풀-크기))
+- 네트워크 정책은 네 구성요소에서 `runtime-pooler-rw`로 가는 길만 엶. 어느 역할로 접속하는지는 비밀번호가 가름
+- 네 프로세스의 배포 매니페스트는 아직 없음. 서비스를 더하는 PR이 위의 역할, 비밀값, 파드 라벨을 씀. 디스패처의 라벨은 `app.kubernetes.io/name: dispatcher`와 `app.kubernetes.io/instance: <릴리스>`, 나머지 셋은 [egress의 라벨](egress.md#봇-서비스를-더하는-pr이-할-일)
+
+그 밖의 bot-runtime 명령
+
+| 명령 | 역할 |
+|---|---|
+| 워크플로 워커(`WORKER_MODE=workflow`) | `bot_worker` |
+| `dispatcher preview`, `reconcile-expect -check` | `bot_dispatcher`. 읽기만 함 |
+| `dispatcher block`, `unblock`, `cancel`, `blocks` | 사람이 실행하며 `bot_block`을 고침. 네 역할에 이 권한을 주지 않음. `bot_operator` 역할을 만들기 전에는 [비상 접속](#비상-접속) |
+| 웹 페이지를 여는 전용 워커 | `slot_renew` 실행만 필요해 `bot_worker`를 쓰지 않음. 배포하는 PR에서 `bot_external_worker`를 만듦 |
+| `botdef`, `boteval`, `codec-server` | DB에 접속하지 않음 |
+
+`bot_operator`와 `bot_external_worker`는 아직 없는 역할이라 마이그레이션의 `GRANT`에 적으면 실패함. 역할을 먼저 만듦
+
+## bot_runtime에서 옮기기
+
+새 역할을 더하기만 하므로 옛 역할의 접속과 비밀번호는 바뀌지 않음.
+
+1. 비밀값 파일을 쓰는 대상(C)은 새 이름 넷(`BOT_GATEWAY_DB_PASSWORD`, `BOT_DISPATCHER_DB_PASSWORD`, `BOT_WORKER_DB_PASSWORD`, `BOT_PUBLISHER_DB_PASSWORD`)을 더해 [비밀값](secrets.md)을 다시 만듦. B는 [B에서 실행하는 예](#역할을-만드는-곳)를 새 변수까지 넣어 실행
+2. 역할이 든 차트나 Compose를 먼저 배포함. 권한 SQL이 새 역할을 가리키므로 `migrate` 이미지를 먼저 올리면 마이그레이션이 실패함
+3. 권한 SQL이 든 `migrate` 이미지로 올림
+4. bot-runtime의 마이그레이션이 새 역할에 표 권한을 줌
+5. 프로세스를 하나씩 자기 역할과 비밀값으로 바꿔 배포함. 바꾸지 않은 프로세스는 `bot_runtime`으로 계속 접속함
+
+- A는 `DatabaseRole`을 더하고 풀 설정을 다시 읽을 뿐이라 Postgres를 다시 띄우지 않음
+- C는 `pg_hba.conf`와 사용자 목록을 컨테이너가 시작할 때 만들어 `runtime-pg`와 `pgbouncer`가 다시 생성됨. 그동안 접속이 끊김. 설치된 환경에는 아직 bot-runtime 서비스가 없어 끊기는 것은 bot-approval과 ontology의 접속
+
+`bot_runtime`은 아래를 모두 확인한 뒤의 PR에서 지움
+
+- 네 프로세스가 새 역할로 배포됨
+- `SELECT count(*) FROM pg_stat_activity WHERE usename = 'bot_runtime'`이 하루 동안 0
+- 되돌릴 배포 버전이 `bot_runtime`을 쓰지 않음
+
+지우는 PR은 `values.yaml`, `sql/roles/`, Compose, `secrets.schema.yaml`, 테스트에서 이름을 뺌. 배포한 뒤 DB의 역할은 `REASSIGN OWNED`, `DROP OWNED`, `DROP ROLE`로 지우고 Secret `bot-runtime-db`를 지움
 
 ## 역할을 만드는 곳
 
@@ -41,6 +92,7 @@ B에서 실행하는 예
 
 ```sh
 PASSWORD_runtime=... PASSWORD_bot_approval=... PASSWORD_bot_runtime=... \
+  PASSWORD_bot_gateway=... PASSWORD_bot_dispatcher=... PASSWORD_bot_worker=... PASSWORD_bot_publisher=... \
   psql -X -d postgres -f sql/roles/create/runtime.sql
 ```
 
@@ -140,6 +192,9 @@ sql/roles/emergency.sh revoke --database runtime emergency_<임의 8자리> -- <
 
 | 안전장치 | 테스트 |
 |---|---|
+| 네 프로세스의 역할, 비밀값, 풀로 가는 길 | `runtime_processes_have_their_own_roles`, `tests/egress-components.sh`의 kind 접속 |
+| 한 역할의 비밀번호로 다른 역할에 접속하지 못함 | `runtime_roles_reject_each_others_password`, `tests/egress-components.sh` |
+| 접속 수 상한 | `runtime_role_connections_fit`, `runtime_roles_are_capped` |
 | 서비스 역할 사이 쓰기 거부 | `other_service_cannot_write`, `bot_approval_cannot_delete_or_ddl`, `sync_writes_only_its_columns` |
 | 다른 DB 접속 거부, 두 DB의 `PUBLIC` 권한 회수 | `other_database_is_closed` |
 | 액션 기록 수정 거부 | `action_journal_is_append_only` |
