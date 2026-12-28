@@ -37,13 +37,56 @@ kubectl get storageclass -o custom-columns='NAME:.metadata.name,EXPAND:.allowVol
 k get pvc -l "cnpg.io/cluster=$pg" -o custom-columns='NAME:.metadata.name,CLASS:.spec.storageClassName,REQUEST:.spec.resources.requests.storage,CAPACITY:.status.capacity.storage'
 ```
 
-`EXPAND`가 `true`여야 함. WAL 볼륨은 `walStorage`, 데이터 볼륨은 `storage`. 크기는 지금의 두 배로 시작
+`EXPAND`가 `true`여야 함. WAL 볼륨은 `walStorage`, 데이터 볼륨은 `storage`. 먼저 아래 함수를 셸에 붙여 넣음
 
 ```sh
-k patch cluster "$pg" --type=merge -p '{"spec":{"walStorage":{"size":"2Gi"}}}'
+grow() {
+  local role now claims new
+  case ${1:-} in
+    walStorage) role=PG_WAL ;;
+    storage) role=PG_DATA ;;
+    *) echo "첫 인자는 walStorage(WAL)나 storage(데이터)" >&2; return 1 ;;
+  esac
+  now=$(k get cluster "$pg" -o "jsonpath={.spec.$1.size}") || return 1
+  claims=$(k get pvc -l "cnpg.io/cluster=$pg,cnpg.io/pvcRole=$role" -o 'jsonpath={range .items[*]}{.spec.resources.requests.storage}{"\n"}{end}') || return 1
+  new=$(printf '%s\n' "$now" "$claims" | awk -v new="${2:-}" '
+    function mi(s) {
+      if (s !~ /^[1-9][0-9]*(Mi|Gi|Ti)$/) {
+        printf "크기를 읽지 못함: \"%s\"\n", s > "/dev/stderr"
+        bad = 1
+        exit 1
+      }
+      return (s + 0) * (s ~ /Ti$/ ? 1048576 : s ~ /Gi$/ ? 1024 : 1)
+    }
+    NR == 1 { max = mi($0); top = $0; if (new == "") new = (($0 + 0) * 2) substr($0, length($0) - 1); next }
+    NF { claims++; if (mi($0) > max) { max = mi($0); top = $0 } }
+    END {
+      if (bad) exit 1
+      if (!claims) { print "PVC를 찾지 못함" > "/dev/stderr"; exit 1 }
+      if (mi(new) <= max) { printf "새 크기 %s가 지금 크기 %s보다 크지 않아 실행하지 않음\n", new, top > "/dev/stderr"; exit 1 }
+      print new
+    }') || return 1
+  echo "$pg $1: $now -> $new"
+  k patch cluster "$pg" --type=merge -p "{\"spec\":{\"$1\":{\"size\":\"$new\"}}}"
+}
+```
+
+찬 볼륨의 줄 하나만 실행. 지금 크기를 읽어 두 배로 늘림
+
+```sh
+grow walStorage
+```
+
+```sh
+grow storage
+```
+
+```sh
 k get events --field-selector involvedObject.kind=PersistentVolumeClaim --sort-by=.lastTimestamp | tail -n 5
 ```
 
+- 실행할 때마다 다시 두 배가 됨. 같은 볼륨에 되풀이하기 전에 위의 `REQUEST`와 `CAPACITY`를 확인
+- PVC 가운데 하나라도 새 크기 이상이면 실행하지 않음. 두 배가 아닌 크기는 둘째 인자로 줌(`grow walStorage <크기>`). 지금 크기 이하는 거부함
 - `CAPACITY`가 `REQUEST`와 같아지면 끝. 파드를 다시 띄우지 않아도 됨
 - 볼륨은 다시 줄일 수 없음. 값 파일의 `postgres.clusters.<이름>.walStorageSize`나 `storageSize`를 바로 같은 값으로 고침. 고치지 않으면 다음 동기화가 옛 크기를 적용하려다 실패함
 - `EXPAND`가 `false`면 운영자가 크기를 바꾸지 못함. 스토리지 팀에 확장을 요청하고, 기다리는 동안 쓰기가 많은 서비스를 멈춤
