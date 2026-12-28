@@ -924,8 +924,8 @@ company_without_site_rejected() {
   # 빈 키가 여럿이면 Compose가 먼저 알리는 키는 실행마다 다를 수 있음
   local named blank
   # 이름이 없을 때 <<<가 만드는 빈 줄이 빈 패턴과 맞지 않게 -n을 먼저 봄
-  named=$(sed -n 's/.*required variable \([A-Z0-9_]*\) is missing a value.*/\1/p' "$tmp/err") && [ -n "$named" ] &&
-    blank=$(pairs env/company.env | sed -n 's/=$//p') && grep -qxF "$blank" <<<"$named" || { cat "$tmp/err"; return 1; }
+  { named=$(sed -n 's/.*required variable \([A-Z0-9_]*\) is missing a value.*/\1/p' "$tmp/err") && [ -n "$named" ] &&
+    blank=$(pairs env/company.env | sed -n 's/=$//p') && grep -qxF "$blank" <<<"$named"; } || { cat "$tmp/err"; return 1; }
 }
 
 service_defined_once() {
