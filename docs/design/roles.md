@@ -104,9 +104,13 @@ PASSWORD_runtime=... PASSWORD_bot_approval=... PASSWORD_bot_runtime=... \
 - DB 소유자로 실행하므로 superuser가 필요 없음
 - 먼저 `REVOKE ALL`을 하고 다시 줌. 앞 배포나 마이그레이션 파일이 넓게 준 권한이 남지 않음
 - `PUBLIC`의 DB 접속, 임시 표, `public` 스키마 권한을 거둠. 역할을 새로 만들어도 권한을 주기 전에는 접속하지 못함
-- 액션 기록 표(`obj_proposal`, `obj_approval`, `obj_execution`, `obj_outcome`, `proposal_event`)와 연쇄 표(`action_ref`, `action_log`, `action_log_head`)는 `PUBLIC`과 `ontology_*` 역할에서 `UPDATE`, `DELETE`, `TRUNCATE`를 거둠. ontology 저장소가 실수로 줘도 배포할 때 사라짐
-- `obj_proposal.status`와 연쇄 표를 쓰는 트리거는 `SECURITY DEFINER`이고 `erase_action()`은 DB 소유자만 실행하므로 회수한 뒤에도 동작함
-- 표 이름은 ontology 저장소의 마이그레이션과 맞춰야 함. 목록에 있는 이름의 표가 없어도 오류가 나지 않으므로, 그쪽에서 액션 기록 표를 더하거나 이름을 바꾸면 `sql/roles/ontology.sql`과 `tests/fixtures/roles/ontology/`를 같이 고침
+- 액션 기록 표(`obj_proposal`, `obj_approval`, `obj_execution`, `obj_outcome`, `proposal_event`), 연쇄 표(`action_ref`, `action_log`, `action_log_head`), 이력 표(`obj_proposal_history`, `obj_approval_history`, `obj_execution_history`, `obj_outcome_history`)는 `PUBLIC`과 `ontology_*` 역할에서 `UPDATE`, `DELETE`, `TRUNCATE`를 거두고 `action_audit`에 쓰기 권한을 줌. ontology 저장소가 실수로 줘도 배포할 때 사라짐. 그때 있는 월 파티션에도 적용
+- 이력 표를 넣은 이유: 상태가 바뀌기 전의 액션 기록이 남는 곳이라 고치거나 지우면 누가 무엇을 승인했는지 뒤에서 바꿀 수 있음. 이력을 쓰는 트리거와 `erase_action()`, 보관 기간 정리는 소유자 권한으로 돌아 회수해도 동작함. 넣지 않으면 서비스 역할에 수정 권한이 생겨도 거두거나 남기는 곳이 없음
+- 배포 뒤에 `add_month_partitions()`가 만든 파티션은 다음 배포 때 적용. 새 파티션에는 따로 준 권한이 없어 서비스 역할이 파티션 이름으로 고치지 못함
+- `obj_proposal.status`, 연쇄 표, 이력 표를 쓰는 트리거는 `SECURITY DEFINER`이고 `erase_action()`은 DB 소유자만 실행하므로 회수한 뒤에도 동작함
+- 마이그레이션을 마친 DB(`bot_migrate.history`에 기록이 있음)에 위 표가 하나라도 없으면 빠진 이름을 적고 `bot-migrate up`이 종료 코드 1. 권한 SQL 전체가 롤백돼 앞 배포의 권한이 남음. 적용한 마이그레이션 파일은 되돌리지 않음
+- 마이그레이션 전의 첫 설치에서 이 SQL만 실행한 DB에는 기록이 없어 있는 표만 처리함
+- 그쪽에서 액션 기록 표의 이름을 바꾸면 배포가 실패함. `sql/roles/ontology.sql`과 `tests/fixtures/roles/ontology/`를 같이 고침. 표를 더하는 것은 이 검사가 알지 못하므로 더할 때도 두 곳을 고침
 - 권한 SQL에 적은 역할이 DB에 없으면 마이그레이션이 실패함. 역할을 더할 때는 역할이 든 차트를 먼저 배포하고, 권한 SQL이 든 `migrate` 이미지로 올리는 PR을 그다음에 배포
 
 역할을 더하는 PR이 고치는 곳
@@ -197,7 +201,8 @@ sql/roles/emergency.sh revoke --database runtime emergency_<임의 8자리> -- <
 | 접속 수 상한 | `runtime_role_connections_fit`, `runtime_roles_are_capped` |
 | 서비스 역할 사이 쓰기 거부 | `other_service_cannot_write`, `bot_approval_cannot_delete_or_ddl`, `sync_writes_only_its_columns` |
 | 다른 DB 접속 거부, 두 DB의 `PUBLIC` 권한 회수 | `other_database_is_closed` |
-| 액션 기록 수정 거부 | `action_journal_is_append_only` |
+| 액션 기록, 이력, 이력 파티션의 수정 거부 | `action_journal_is_append_only` |
+| 목록의 표가 없으면 마이그레이션 실패, 첫 설치와 다시 실행은 통과 | `missing_action_table_fails_migrate`, `grants_run_before_first_migration`, `migrations_apply_grants` |
 | 권한을 거둔 뒤에도 트리거와 `erase_action()`이 동작 | `action_journal_functions_still_work` |
 | 액션 기록 쓰기의 감사 기록 | `action_journal_writes_are_audited` |
 | `verify-full`이 아닌 접속 거부 | `migrate_rejects_unverified_server`, `plaintext_is_refused`, `client_refuses_unverified_server`, `pgbouncer_requires_tls_and_service_role`, `tests/compose.sh`의 `rejects_unverified_postgres_tls`, `tests/schema.sh`의 `postgres_clients_verify_server`와 `unverified_postgres_client_is_rejected` |
