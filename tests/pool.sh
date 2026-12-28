@@ -318,6 +318,10 @@ def chart_rejects_bad_pool_values():
     rejects(["--set", f"{p}.zz_unknown=1"], "at '/postgres/pooler': additional properties 'zz_unknown' not allowed")
     # 나눈 값 0은 PgBouncer에서 상한 없음
     rejects(["--set", f"{p}.instances=11"], "serverConnections.ontology.ro 20을 파드 11개로 나누면")
+    # 상한이 파드 수보다 작으면 파드마다의 몫이 0이 됨. 0은 DatabaseRole에서 상한이 빠지므로 스키마가 막음
+    limit = "postgres.roles.runtime.bot_worker.connectionLimit"
+    rejects(["--set", f"{p}.instances=2", "--set", f"{limit}=1"], f"{limit} 1이 풀의 파드 2개보다 작음")
+    rejects(["--set", f"{limit}=0"], "at '/postgres/roles/runtime/bot_worker/connectionLimit'")
 
 
 TESTS = [
