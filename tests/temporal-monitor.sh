@@ -196,16 +196,14 @@ else:
     read = [v["target"] for v in node["volumes"] if v.get("source") in source]
     if not read or f"--collector.textfile.directory={read[0]}" not in node["command"]:
         errors.append("node-exporter가 시작 시각 파일을 읽지 않음")
-    if temporal["depends_on"].get("monitor-owner", {}).get("condition") != "service_completed_successfully":
+    if temporal["depends_on"].get("secrets-owner", {}).get("condition") != "service_completed_successfully":
         errors.append("시작 시각 폴더의 소유자를 바꾸기 전에 서버가 뜸")
-    owner = services["monitor-owner"]
+    owner = services["secrets-owner"]
     target = [v["target"] for v in owner["volumes"] if v.get("source") in source]
     if not target or f"chown 1000:1000 {target[0]}" not in owner["command"][-1]:
         errors.append("서버 사용자가 시작 시각 폴더에 쓰지 못함")
-files = {s["source"]: s["target"] for s in node.get("secrets", [])}
-path = files.get("temporal-internode-ca-metric", "")
-if not compose["secrets"].get("temporal-internode-ca-metric", {}).get("file", "").endswith("/temporal-internode-ca.prom") or \
-        f"--collector.textfile.directory={path.rsplit('/', 1)[0]}" not in node["command"] or not path.endswith(".prom"):
+path = next((v["target"] for v in node["volumes"] if v.get("source", "").endswith("/temporal-internode-ca.prom")), "")
+if not path.endswith(".prom") or f"--collector.textfile.directory={path.rsplit('/', 1)[0]}" not in node["command"]:
     errors.append("node-exporter가 CA의 갱신 시각 파일을 읽지 않음")
 if ca not in open("compose/tls/certs.sh", encoding="utf-8").read():
     errors.append("certs.sh가 CA의 갱신 시각을 쓰지 않음")

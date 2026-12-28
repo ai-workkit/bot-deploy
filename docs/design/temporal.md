@@ -172,7 +172,7 @@ Compose의 갱신 명령은 CA에 따라 다름
 | 지표 | 쿠버네티스 | Compose |
 |---|---|---|
 | `bot_temporal_internode_ca_not_before_seconds` | cert-manager의 `certmanager_certificate_not_before_timestamp_seconds`(`temporal-internode-ca`) | `certs.sh issue`가 쓰는 `<디렉터리>/temporal-internode-ca.prom`. node-exporter가 읽음 |
-| `bot_temporal_server_start_time_seconds` | kubelet `/metrics/resource`의 `container_start_time_seconds`(서버 컨테이너) | `temporal` 컨테이너가 시작할 때 쓰는 파일. node-exporter가 읽음 |
+| `bot_temporal_server_start_time_seconds` | kubelet `/metrics/resource`의 `container_start_time_seconds`(서버 컨테이너) | `temporal` 컨테이너가 시작할 때 볼륨 `temporal-start`에 쓰는 파일. 소유자는 `secrets-owner`가 바꿈. node-exporter가 읽음 |
 
 - 갱신하고 1시간 뒤에 울림. cert-manager가 만료 180일 전에 갱신하므로 다시 띄울 기간이 거의 그대로 남음. 미리 울려서 생기는 비용은 티켓 하나이고 늦으면 서비스 사이의 접속이 끊김. 1시간은 갱신과 같은 때의 배포를 넘기는 시간
 - Compose는 CA를 손으로 바꾸고 키도 새것이라 남는 기간이 없음. 바꾼 직후 다시 띄우는 절차를 빠뜨리면 1시간 뒤에 울림

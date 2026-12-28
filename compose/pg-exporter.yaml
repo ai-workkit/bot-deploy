@@ -57,10 +57,13 @@ services:
       - --collector.textfile.directory=/metrics
       - --collector.textfile.directory=/metrics-temporal-start
       - --collector.textfile.directory=/metrics-internode-ca
-    # certs.sh issue가 쓰는 internode CA의 갱신 시각
-    secrets:
-      - {source: temporal-internode-ca-metric, target: /metrics-internode-ca/temporal-internode-ca.prom}
     volumes:
+      # certs.sh issue가 쓰는 internode CA의 갱신 시각. 비밀값이 아니라 secrets에 두지 않음
+      - type: bind
+        source: ${BOT_SECRETS_DIR:?}/temporal-internode-ca.prom
+        target: /metrics-internode-ca/temporal-internode-ca.prom
+        read_only: true
+        bind: {create_host_path: false}
       - pg-metrics:/metrics:ro
       - temporal-start:/metrics-temporal-start:ro
       - ${RUNTIME_PG_DATA:?}:/volumes/runtime-pg/data:ro
@@ -84,14 +87,13 @@ services:
   monitor-owner:
     <<: *common
     image: docker.io/library/busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
-    command: [sh, -euc, "chown 1001:1001 /prometheus /alertmanager && chown 1000:1000 /temporal-start"]
+    command: [chown, "1001:1001", /prometheus, /alertmanager]
     restart: "no"
     network_mode: none
     cap_add: [CHOWN]
     volumes:
       - ${PROMETHEUS_DATA:?}:/prometheus
       - ${ALERTMANAGER_DATA:?}:/alertmanager
-      - temporal-start:/temporal-start
     deploy: {resources: {limits: {cpus: "0.25", memory: 32M, pids: 16}}}
 
   # Postgres나 exporter를 기다리지 않음. 떠 있지 않은 것이 경보의 대상
@@ -163,12 +165,6 @@ configs:
   prometheus-config:
     file: monitor/prometheus.yaml
 
-secrets:
-  temporal-internode-ca-metric:
-    file: ${BOT_SECRETS_DIR:?}/temporal-internode-ca.prom
-
 volumes:
   prometheus-data:
   alertmanager-data:
-  # Temporal 컨테이너가 쓰고 node-exporter가 읽는 시작 시각
-  temporal-start:

@@ -88,7 +88,8 @@ services:
     depends_on:
       temporal-pg: {condition: service_healthy}
       temporal-schema: {condition: service_completed_successfully}
-      monitor-owner: {condition: service_completed_successfully}
+      # 시작 시각을 쓰는 볼륨의 소유자를 바꿈
+      secrets-owner: {condition: service_completed_successfully}
     networks:
       data: {}
       app: {aliases: [bot-platform-temporal-frontend]}
@@ -448,5 +449,7 @@ secrets:
     file: ${BOT_SECRETS_DIR:?}/opensearch-admin/password
 
 volumes:
+  # temporal이 쓰고 node-exporter가 읽는 시작 시각
+  temporal-start:
   opensearch-data:
   pg-audit-data:
