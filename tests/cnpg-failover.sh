@@ -630,13 +630,17 @@ STUB
   rm "$dir/patched"
   detach '' '' '' || return 1
   grep -qF '"name":"a"' "$dir/runtime-pg-detached.json" || { echo "다시 실행해 남겨 둔 값을 덮어씀"; return 1; }
-  fresh && ! detach '' '' '' && [ ! -e "$dir/patched" ] && [ ! -e "$dir/runtime-pg-detached.json" ] ||
-    { echo "plugins가 없는데 바꿈"; return 1; }
-  fresh && detach '[{"name":"a"}]' remote main && [ ! -e "$dir/patched" ] ||
-    { echo "대기 데이터센터에서 뗌"; return 1; }
+  fresh || return 1
+  if detach '' '' '' || [ -e "$dir/patched" ] || [ -e "$dir/runtime-pg-detached.json" ]; then
+    echo "plugins가 없는데 바꿈"; return 1
+  fi
+  fresh || return 1
+  # 거부하는 갈래는 안내만 하고 끝나 종료 코드가 0
+  detach '[{"name":"a"}]' remote main || return 1
+  [ ! -e "$dir/patched" ] || { echo "대기 데이터센터에서 뗌"; return 1; }
   echo '{}' >"$dir/runtime-pg-detached.json"
-  detach '[{"name":"a"}]' remote main && [ ! -e "$dir/patched" ] ||
-    { echo "남은 파일이 있으면 대기 데이터센터에서 뗌"; return 1; }
+  detach '[{"name":"a"}]' remote main || return 1
+  [ ! -e "$dir/patched" ] || { echo "남은 파일이 있으면 대기 데이터센터에서 뗌"; return 1; }
 }
 
 # run_runbook <## 제목>...: 「명령 준비」의 함수와 각 절의 명령을 한 셸에서 실행
