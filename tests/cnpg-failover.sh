@@ -630,6 +630,9 @@ STUB
   rm "$dir/patched"
   detach '' '' '' || return 1
   grep -qF '"name":"a"' "$dir/runtime-pg-detached.json" || { echo "다시 실행해 남겨 둔 값을 덮어씀"; return 1; }
+  # plugins만 다시 붙은 상태에서 다시 떼도 남긴 값은 그대로
+  detach '[{"name":"b"}]' '' '' || return 1
+  grep -qF '"name":"a"' "$dir/runtime-pg-detached.json" || { echo "plugins가 있을 때 남겨 둔 값을 덮어씀"; return 1; }
   fresh || return 1
   if detach '' '' '' || [ -e "$dir/patched" ] || [ -e "$dir/runtime-pg-detached.json" ]; then
     echo "plugins가 없는데 바꿈"; return 1
