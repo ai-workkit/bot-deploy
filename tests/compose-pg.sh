@@ -548,7 +548,10 @@ while [[ ${1:-} == --env-file || ${1:-} == -f ]]; do
   args+=("$1" "$2")
   shift 2
 done
-for file in $SLICES; do args+=(-f "$file"); done
+for file in $SLICES; do
+  # deploy.sh가 pair.yaml을 더하기 전의 config에는 중계기 조각을 더하지 않음
+  [[ $file == *-pair.yaml && " ${args[*]} " != *pair.yaml* ]] || args+=(-f "$file")
+done
 exec "$REAL_DOCKER" compose "${args[@]}" "$@"
 SH
   chmod +x "$work/bin/docker"
