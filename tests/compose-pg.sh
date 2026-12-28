@@ -353,6 +353,23 @@ peer_answers() {
     'exec 3<>/dev/tcp/127.0.0.1/25432; printf "\0\0\0\10\4\322\26\57" >&3; head -c 1 <&3' 2>/dev/null)" = S ]
 }
 
+# 처음 구성의 2번을 대기가 붙기 전에 다시 실행함. 백업 컨테이너가 unhealthy여도 성공해야 함
+first_install_command_reruns_without_standby() {
+  local up rc=0
+  up=$(sed -n '/^## 처음 만들기/,/^3\. /p' docs/runbooks/postgres-manual-promote.md | sed -n 's/^ *\(PG_INIT=allow dc up .*\)/\1/p')
+  [ "$(wc -l <<<"$up")" -eq 2 ] || fail "런북 2번의 dc up 명령이 둘이 아님: $up" || return 1
+  slice_keeping a 'pgbackrest-files|backup-relay|postgres-peer|runtime-pg(-roles|-backup)?' || return 1
+  until_ok 240 backup_unhealthy a || fail "백업 컨테이너가 unhealthy가 아님" || return 1
+  health_says a '동기 대기 없음' || { ops a health; fail "unhealthy의 이유가 다름"; return; }
+  # 런북의 PG_INIT=allow. dc는 환경을 비우므로 env 파일로 줌
+  echo PG_INIT=allow >>"$work/a.env"
+  SLICE=$work/slice.yaml run_as a "set -e
+$up" >"$work/out" 2>&1 || rc=1
+  sed -i.bak '/^PG_INIT=/d' "$work/a.env"
+  [ "$rc" = 0 ] || { cat "$work/out"; fail "런북 2번의 명령이 실패함: $up"; return; }
+  [ "$(dc a ps --format '{{.State}}' runtime-pg-backup)" = running ] || fail "백업 컨테이너가 떠 있지 않음"
+}
+
 standby_streams() {
   sql a -c 'CREATE TABLE acked (id bigint PRIMARY KEY)' -c 'ALTER TABLE acked OWNER TO runtime' || return 1
   start b standby runtime-pg-backup postgres-peer || return 1
@@ -476,17 +493,24 @@ run_as() {
 backup_health() { docker inspect -f '{{.State.Health.Status}}' "$(dc "$1" ps -q runtime-pg-backup)"; }
 backup_unhealthy() { [ "$(backup_health "$1")" = unhealthy ]; }
 
+# slice_keeping <서버> <남길 서비스 정규식>: 나머지 서비스를 뺀 조각
+slice_keeping() {
+  local outside
+  outside=$(dc "$1" config --services | grep -vxE "$2")
+  OUTSIDE=$outside yq -n '{"services": (strenv(OUTSIDE) | split("\n") | map({"key": ., "value": {"profiles": ["outside"]}}) | from_entries)}' \
+    >"$work/slice.yaml"
+}
+
+promoted='pgbackrest-files|backup-relay|postgres-peer|runtime-pg(-roles|-backup)?|ontology-pg(-roles)?|pgbouncer'
+
 # 승격하고 2분쯤 지나면 백업 컨테이너가 unhealthy. 그때 런북 3단계의 명령이 성공해야 함
 # 전체 서비스를 올리지는 않음. 실행은 Postgres와 PgBouncer만 남기고, 명령이 고르는 서비스는 전체 구성과 대조함
 app_starts_after_promotion() {
-  local up want got outside n
+  local up want got n
   up=$(sed -n '/^### 3\./,/^### 4\./p' docs/runbooks/postgres-manual-promote.md | grep '^dc up ')
   [ -n "$up" ] && [ "$(wc -l <<<"$up")" -eq 1 ] || fail "런북 3단계의 dc up 명령이 하나가 아님: $up" || return 1
 
-  outside=$(dc b config --services |
-    grep -vxE 'pgbackrest-files|backup-relay|postgres-peer|runtime-pg(-roles|-backup)?|ontology-pg(-roles)?|pgbouncer')
-  OUTSIDE=$outside yq -n '{"services": (strenv(OUTSIDE) | split("\n") | map({"key": ., "value": {"profiles": ["outside"]}}) | from_entries)}' \
-    >"$work/slice.yaml" || return 1
+  slice_keeping b "$promoted" || return 1
 
   # 두 번 실행함. 처음에는 Postgres를 다시 만들면서 백업 컨테이너의 경보가 처음부터 다시 셈.
   # 다시 만들 것이 없는 두 번째는 unhealthy인 백업 컨테이너를 그대로 만남
@@ -508,6 +532,51 @@ app_starts_after_promotion() {
 $up" | sort)
   [ "$(dc b config --services | wc -l)" -gt "$(wc -l <<<"$want")" ] || fail "전체 구성에 백업 컨테이너가 없음" || return 1
   [ "$got" = "$want" ] || fail "명령이 올리는 서비스가 다름: $(diff <(echo "$want") <(echo "$got"))"
+}
+
+# deploy <서버> <조각>...: compose/deploy.sh를 그 서버에 실행
+# deploy.sh는 -f를 스스로 정하므로 PATH 앞의 docker가 env 파일과 -f 뒤에 조각을 더함
+deploy() {
+  local p=$1
+  shift
+  mkdir -p "$work/bin"
+  cat >"$work/bin/docker" <<'SH'
+#!/usr/bin/env bash
+shift
+args=()
+while [[ ${1:-} == --env-file || ${1:-} == -f ]]; do
+  args+=("$1" "$2")
+  shift 2
+done
+for file in $SLICES; do args+=(-f "$file"); done
+exec "$REAL_DOCKER" compose "${args[@]}" "$@"
+SH
+  chmod +x "$work/bin/docker"
+  env -i PATH="$work/bin:$PATH" HOME="$HOME" ${DOCKER_HOST:+DOCKER_HOST="$DOCKER_HOST"} COMPOSE_PROJECT_NAME="$id-$p" \
+    REAL_DOCKER="$(command -v docker)" SLICES="$work/nofile.yaml $work/nofile-pair.yaml $*" \
+    compose/deploy.sh env/local.env "$work/common.env" "$work/$p.env"
+}
+
+# 승격한 서버에서 새 버전을 배포함. 백업 컨테이너의 경보는 남음
+deploy_succeeds_after_promotion() {
+  slice_keeping b "$promoted" || return 1
+  until_ok 240 backup_unhealthy b || fail "승격한 서버의 백업 컨테이너가 unhealthy가 아님" || return 1
+  health_says b '동기 대기 없음' || { ops b health; fail "unhealthy의 이유가 다름"; return; }
+  deploy b "$work/slice.yaml" >"$work/out" 2>&1 || { cat "$work/out"; fail "승격한 서버에서 배포가 실패함"; return; }
+  [ "$(dc b ps --format '{{.Health}}' pgbouncer)" = healthy ] || fail "PgBouncer가 정상이 아님" || return 1
+  health_says b '동기 대기 없음' || fail "경보가 사라짐"
+}
+
+# 앱이 뜨지 않으면 백업 경보와 상관없이 배포가 실패함
+deploy_fails_when_app_does_not_start() {
+  local rc=0
+  IMAGE=$(image postgresql) yq -n '.services.broken-app = {"image": strenv(IMAGE), "entrypoint": ["sleep", "600"],
+    "healthcheck": {"test": ["CMD", "false"], "interval": "1s", "retries": 3}}' >"$work/broken.yaml" || return 1
+  deploy b "$work/slice.yaml" "$work/broken.yaml" >"$work/out" 2>&1 && rc=1
+  docker ps -aq --filter "label=com.docker.compose.project=$id-b" --filter label=com.docker.compose.service=broken-app |
+    xargs docker rm -fv >/dev/null
+  [ "$rc" = 0 ] || { cat "$work/out"; fail "앱이 뜨지 않았는데 배포가 성공함"; return; }
+  says 'broken-app' cat "$work/out" || { cat "$work/out"; fail "실패한 이유가 앱이 아님"; }
 }
 
 old_primary_returns_as_standby() {
@@ -628,10 +697,11 @@ for t in setup empty_volume_is_refused storage_certificate_is_verified local_val
   second_backup_is_differential repo_is_encrypted archives_within_archive_timeout audits_ddl serves_verified_tls \
   verify_detects_corruption check_failure_is_reported \
   sync_without_standby_is_refused only_peer_can_reach_replication_port standby_streams standby_accepts_exporter \
-  relays_fit_memory_with_large_nofile \
+  relays_fit_memory_with_large_nofile first_install_command_reruns_without_standby \
   missing_sync_standby_is_alerted writes_stop_without_standby promote_needs_isolation \
   promotion_keeps_acked_commits pgbouncer_writes_to_new_primary new_primary_backs_up \
-  app_starts_after_promotion old_primary_returns_as_standby \
+  app_starts_after_promotion deploy_succeeds_after_promotion deploy_fails_when_app_does_not_start \
+  old_primary_returns_as_standby \
   records_restore_points remote_restore_recovers_latest containers_keep_secrets_out_of_inspect \
   point_in_time_restore_stops_at_target restore_rejects_wrong_time; do
   ran=$((ran + 1))
