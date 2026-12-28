@@ -379,6 +379,8 @@ A는 CNPG `Pooler`(`charts/bot-platform/templates/pooler/`), B와 C는 같은 �
 | 경보 | 조건 | 등급 | 규칙 |
 |---|---|---|---|
 | 주 서버 없음 | 1분 | 호출 | `PostgresPrimaryMissing` |
+| CNPG 운영자 중단(A) | 준비된 파드의 지표가 5분 동안 없음 | 호출 | `PostgresOperatorDown` |
+| 백업 플러그인 중단(A) | 같음 | 호출 | `PostgresBackupPluginDown` |
 | 동기 대기 없음(A) | 5분 | 호출 | `PostgresSyncStandbyMissing` |
 | 동기 대기 없음(C 2대) | 1분. 대기가 하나라 쓰기가 바로 멈춤 | 호출 | `PostgresOnlySyncStandbyMissing` |
 | WAL 아카이브 나이 | 5분 초과 | 호출 | `PostgresWalArchiveStale` |
@@ -397,7 +399,7 @@ A는 CNPG `Pooler`(`charts/bot-platform/templates/pooler/`), B와 C는 같은 �
 
 - 호출 등급의 경보마다 [런북](../runbooks/postgres/README.md#호출-경보)에 절차가 하나씩 있다. 호출 경보를 더하거나 이름을 바꾸면 런북도 같이 고친다. `tests/runbooks.sh`가 대조한다
 - 임계값은 시작값이다. 첫 달 운영 기록으로 고친다
-- 규칙은 `alerts/postgres.yaml`과 `alerts/capacity.yaml`(증가 추세), 테스트는 `alerts/tests/`. 경보마다 울리는 경우와 울리지 않는 경우를 임계값의 양쪽에서 본다
+- 규칙은 `alerts/postgres.yaml`, `alerts/capacity.yaml`(증가 추세), `alerts/cnpg.yaml`(운영자와 플러그인, A만), 테스트는 `alerts/tests/`. 경보마다 울리는 경우와 울리지 않는 경우를 임계값의 양쪽에서 본다
 - 차트는 자기 폴더 밖의 파일을 읽지 못해 `charts/bot-platform/alerts/`에 `alerts/`의 파일을 가리키는 심볼릭 링크를 둔다. Helm은 렌더링할 때 링크를 따라갔다고 INFO 줄을 남긴다
 
 ### 수집
@@ -405,6 +407,7 @@ A는 CNPG `Pooler`(`charts/bot-platform/templates/pooler/`), B와 C는 같은 �
 | 항목 | A(Helm) | C(Compose) |
 |---|---|---|
 | Postgres 지표 | CNPG 인스턴스에 든 exporter(9187) | `<이름>-pg-exporter`(postgres_exporter). 유닉스 소켓에 역할 `postgres_exporter`로 접속 |
+| 운영자와 백업 플러그인 | 파드의 8080에서 `up`만 남김 | 해당 구성요소 없음 |
 | 볼륨 사용률 | kubelet의 `kubelet_volume_stats_*` | `node-exporter`. 데이터, WAL, 백업 볼륨을 읽기 전용으로 붙임 |
 | 기본 백업 시각 | Barman 플러그인 | 백업 컨테이너가 쓴 파일을 `node-exporter`가 읽음 |
 | 동기 대기 수 | `cnpg_collector_sync_replicas` | 위와 같음. postgres_exporter의 `pg_stat_replication_*`에는 `sync_state`가 없음 |
@@ -425,6 +428,10 @@ A는 CNPG `Pooler`(`charts/bot-platform/templates/pooler/`), B와 C는 같은 �
   - 대기에는 복제로 전달된다. 이 역할이 없던 버전에서 올릴 때 대기 서버를 먼저 배포하면 주 서버를 배포할 때까지 대기의 exporter는 접속하지 못한다. 15분이 넘으면 대기 서버의 Alertmanager가 `PostgresMetricsMissing`을 보낸다
   - `options`의 읽기 전용과 시간 제한은 세션에서 풀 수 있어 실수를 막는 용도다
 - C의 `prometheus`, `alertmanager`는 인증이 없어 `monitor` 네트워크(`internal`)에 따로 둔다. A는 `NetworkPolicy`가 Prometheus에서 오는 접속만 연다. 화면은 `kubectl port-forward`나 `docker compose exec`로 본다
+- 운영자와 플러그인의 중단은 `up`과 파드의 준비 상태로 본다. kube-state-metrics를 더하지 않아도 되고, 파드가 0개면 있어야 할 것을 적은 `cnpg:component:expected`로 울린다
+  - 5분은 재시작과 업그레이드를 넘기려는 값이다. 플러그인은 `Recreate`라 교체하는 동안 0개가 된다
+  - 플러그인의 지표는 기본이 꺼져 있어 `--metrics-bind-address=:8080 --metrics-secure=false`로 연다. 인증 없는 HTTP라 `NetworkPolicy`가 Prometheus만 받는다
+  - 운영자에서 플러그인의 9090으로 가는 길만 끊긴 경우는 이 경보로 알 수 없다
 - kubelet의 인증서는 클러스터 CA로 검증한다. kubelet이 스스로 서명한 인증서를 쓰는 클러스터에서는 볼륨 지표가 들어오지 않고 지표 없음 경보가 난다. kubelet에 `serverTLSBootstrap: true`를 켜고 CSR을 승인해 고친다. 개인 맥의 kind는 이 설정이 없고 `hostPath` 볼륨의 사용률도 없어 늘 이 경보가 난다
 - kubelet을 읽는 권한은 `nodes/metrics`까지. `nodes/proxy`는 명령 실행까지 열려 주지 않는다
 - B는 운영 팀이 주는 지표를 받는 방식이 정해지지 않았다. postgres_exporter로 주면 연결, 트랜잭션 ID, 복제 지연, 아카이브 규칙을 그대로 쓴다

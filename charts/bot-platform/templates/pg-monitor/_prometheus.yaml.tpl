@@ -19,6 +19,31 @@ scrape_configs:
       - {source_labels: [__meta_kubernetes_pod_name], target_label: instance}
       - {source_labels: [__meta_kubernetes_pod_name], target_label: pod}
       - {source_labels: [__meta_kubernetes_namespace], target_label: namespace}
+  # 운영자와 백업 플러그인. 규칙(alerts/cnpg.yaml)은 up만 보므로 다른 지표는 버림. ready는 준비된 파드만 세는 데 씀
+  - job_name: cnpg-operator
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces: {names: [{{ .Release.Namespace }}]}
+        selectors: [{role: pod, label: app.kubernetes.io/name=cloudnative-pg}]
+    relabel_configs:
+      - {action: keep, source_labels: [__meta_kubernetes_pod_container_port_number], regex: "8080"}
+      - {source_labels: [__meta_kubernetes_pod_name], target_label: instance}
+      - {source_labels: [__meta_kubernetes_pod_ready], target_label: ready}
+    metric_relabel_configs:
+      - {action: drop, source_labels: [__name__], regex: ".+"}
+  # 플러그인 차트는 지표 포트 8080을 파드에 선언하지 않아 gRPC 포트의 대상에서 포트만 바꿈
+  - job_name: barman-plugin
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces: {names: [{{ .Release.Namespace }}]}
+        selectors: [{role: pod, label: app.kubernetes.io/name=plugin-barman-cloud}]
+    relabel_configs:
+      - {action: keep, source_labels: [__meta_kubernetes_pod_container_port_number], regex: "9090"}
+      - {source_labels: [__meta_kubernetes_pod_ip], regex: "(.+)", replacement: "${1}:8080", target_label: __address__}
+      - {source_labels: [__meta_kubernetes_pod_name], target_label: instance}
+      - {source_labels: [__meta_kubernetes_pod_ready], target_label: ready}
+    metric_relabel_configs:
+      - {action: drop, source_labels: [__name__], regex: ".+"}
   {{- if include "bot-platform.restore-check.enabled" . }}
   # 복구 리허설의 결과. 지표에 적힌 cluster를 그대로 씀
   - job_name: restore-check

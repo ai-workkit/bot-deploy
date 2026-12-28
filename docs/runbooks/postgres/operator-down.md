@@ -4,7 +4,18 @@
 
 - 운영자가 멈춰도 Postgres는 계속 읽고 씀. 대신 자동 장애 조치, 복제 구성, 백업 예약이 멈춤. 이때 주 서버를 잃으면 [주 서버 없음](primary-missing.md)으로 이어짐
 - 백업 플러그인(`plugin-barman-cloud`)만 멈춰도 같음. 운영자가 플러그인에 닿지 못하면 조정 전체를 멈춤
-- 운영자가 멈췄다는 경보는 없음. `Cluster`를 바꾸는 명령이나 동기화가 `failed calling webhook "mcluster.cnpg.io"`로 실패해서 알게 됨
+- 경보 없이 알게 되는 경우는 `Cluster`를 바꾸는 명령이나 동기화가 `failed calling webhook "mcluster.cnpg.io"`로 실패할 때
+
+## PostgresOperatorDown
+
+- 조건: Prometheus가 지표를 읽을 수 있는 준비된 운영자 파드가 5분 동안 하나도 없음. 파드가 0개여도 울림
+- [확인](#확인)에서 운영자 파드부터 보고 [되살리기](#되살리기)
+
+## PostgresBackupPluginDown
+
+- 조건: 같은 조건의 `plugin-barman-cloud` 파드
+- [확인](#확인)에서 플러그인 파드와 `barman-cloud-server-tls`를 보고 [되살리기](#되살리기)
+- 파드가 `Ready`인데 울리면 Prometheus에서 파드의 8080으로 가는 길을 봄(`NetworkPolicy` `allow-barman-plugin`, `--metrics-bind-address`). 운영자 경보도 같음
 
 ## 확인
 

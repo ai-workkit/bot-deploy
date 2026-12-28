@@ -316,6 +316,10 @@ plugin-barman-cloud:
     registry: ghcr.io
     repository: cloudnative-pg/plugin-barman-cloud-sidecar
     tag: "v0.16.0@sha256:c669259e20ed1e11fad821f735c396c19d929985aa05b9544b13ecc8b5a386d0"
+  # 지표는 기본이 꺼져 있음. Prometheus가 중단을 알아보는 데 씀. 접근은 NetworkPolicy가 막음
+  additionalArgs:
+    - --metrics-bind-address=:8080
+    - --metrics-secure=false
   # 플러그인이 응답하지 않으면 운영자가 승격을 지시하지 못함
   topologySpreadConstraints:
     - maxSkew: 1
