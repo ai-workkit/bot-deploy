@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   publish:
-    if: github.repository == 'bot-loop/bot-deploy'
+    if: github.repository == 'ai-workkit/bot-deploy'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -28,7 +28,7 @@ jobs:
         run: |
           version=$(sed -n 's|^\tgo.temporal.io/server v||p' temporal-server/go.mod)
           tree=$(git rev-parse HEAD:temporal-server)
-          image=ghcr.io/bot-loop/temporal-server:$version-${tree:0:12}
+          image=ghcr.io/ai-workkit/temporal-server:$version-${tree:0:12}
           echo "image=$image" >>"$GITHUB_OUTPUT"
           printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           if digest=$(docker buildx imagetools inspect "$image" --format '{{.Manifest.Digest}}' 2>"$RUNNER_TEMP/inspect"); then

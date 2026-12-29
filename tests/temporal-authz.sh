@@ -22,7 +22,7 @@ while read -r archive; do
   [ -f "$chart/charts/$archive" ] || { echo "helm dependency build $chart 먼저 실행" >&2; exit 2; }
 done < <(yq '.dependencies[] | .name + "-" + .version + ".tgz"' "$chart/Chart.yaml")
 
-repository=ghcr.io/bot-loop/temporal-server
+repository=ghcr.io/ai-workkit/temporal-server
 # 맥의 컨테이너 VM은 임시 폴더를 공유하지 않을 수 있어 저장소 안에 둠
 mkdir -p out
 tmp=$(mktemp -d "$PWD/out/temporal-authz.XXXXXX")

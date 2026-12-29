@@ -116,7 +116,7 @@ render_target() {
 
 render_first_install() {
   render --set tags.data=false >"$tmp/first.yaml" || return 1
-  if images "$tmp/first.yaml" | grep -E 'temporalio|bot-loop/temporal-server|langfuse|opensearch|opentelemetry'; then
+  if images "$tmp/first.yaml" | grep -E 'temporalio|ai-workkit/temporal-server|langfuse|opensearch|opentelemetry'; then
     echo "1단계에 데이터 구성요소가 들어 있음"
     return 1
   fi

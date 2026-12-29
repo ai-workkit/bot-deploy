@@ -1,6 +1,6 @@
 # bot-deploy
 
-bot-loop 봇 플랫폼을 사내 쿠버네티스(Helm), 쿠버네티스 없는 사내 서버(Docker Compose), 개인 맥(Compose 기본)에 배포하는 저장소다. 세 대상은 같은 컨테이너 이미지와 같은 설정 키를 쓰고 값만 다르다. Postgres 운영 방식만 대상에 따라 다르다(ADR-0004).
+ai-workkit 봇 플랫폼을 사내 쿠버네티스(Helm), 쿠버네티스 없는 사내 서버(Docker Compose), 개인 맥(Compose 기본)에 배포하는 저장소다. 세 대상은 같은 컨테이너 이미지와 같은 설정 키를 쓰고 값만 다르다. Postgres 운영 방식만 대상에 따라 다르다(ADR-0004).
 
 결정 문서: [Postgres 자체 운영](docs/decisions/0004-postgres-자체-운영.md), [Temporal 자체 운영](docs/decisions/0005-temporal-자체-운영.md), [세 배포 대상](docs/decisions/0006-사내-로컬-동일-배포.md). 상세는 [Postgres 구성](docs/design/postgres.md), [Temporal 구성](docs/design/temporal.md), [인프라 산정](docs/design/infra-sizing.md), [관측 구성](docs/design/obs.md). 공용 PG 운영 팀에 보내는 [요구 조건 회신 양식](docs/design/postgres-shared-request.md)(미회신).
 

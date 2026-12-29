@@ -140,14 +140,14 @@ job_uses_service_image() {
   is "test.invalid/example:test@sha256:$zeros" "$service" &&
     is "$service" "$(job '.spec.template.spec.containers[0].image')" &&
     is "$service" "$(job '.spec.template.spec.containers[0].env[] | select(.name == "MIGRATE_RELEASE") | .value')" &&
-    is "ghcr.io/bot-loop/migrate:test@sha256:$zeros" "$(job '.spec.template.spec.initContainers[0].image')"
+    is "ghcr.io/ai-workkit/migrate:test@sha256:$zeros" "$(job '.spec.template.spec.initContainers[0].image')"
 }
 job_containers_are_restricted() {
   is 2 "$(job '[.spec.template.spec | (.initContainers[], .containers[]) | select(
     .securityContext.allowPrivilegeEscalation == false and .securityContext.readOnlyRootFilesystem == true and
     .securityContext.capabilities.drop[0] == "ALL" and .resources.limits.memory != null)] | length')"
 }
-unpinned_tool_rejected() { rejects '이미지 "ghcr.io/bot-loop/migrate" 태그 ""' "${service_values[@]}"; }
+unpinned_tool_rejected() { rejects '이미지 "ghcr.io/ai-workkit/migrate" 태그 ""' "${service_values[@]}"; }
 unknown_service_rejected() {
   rejects '이미지 "<nil>"' "${tool_values[@]}" --set migrate.services.nosuch.database=runtime
 }

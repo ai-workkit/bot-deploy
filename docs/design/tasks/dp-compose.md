@@ -157,7 +157,7 @@ networks:
 - 설정 파일은 Helm이 렌더링한 `config_template.yaml`과 같은 구조. 다른 곳은 로그 수준 `info`, `publicClient.hostPort` `127.0.0.1:7233`, 두 datastore의 `maxConns: 10`·`maxIdleConns: 10`
 - 연결 상한이 없으면 Temporal이 `temporal-pg`의 연결 100개를 다 써서 `too many clients already`가 나고 `temporal-schema`가 실패함(시제품 확인). 상한은 서비스 4개 × 저장소 2개 × 10 = 80개로 잡음(계산값). 적용한 뒤 워크플로가 없는 상태에서 관측한 최대는 28개, 거부 0건
 - frontend와 internode 모두 mTLS. 클라이언트 인증서가 없는 접속은 거부(시제품 확인). 인증서 이름은 `dp-values.md`와 같음
-- 서버는 주체별 권한 검사를 넣은 `ghcr.io/bot-loop/temporal-server`. 로그에 `authorizer=mtls subjects=5`를 남기고 시작함([권한](../temporal.md#권한))
+- 서버는 주체별 권한 검사를 넣은 `ghcr.io/ai-workkit/temporal-server`. 로그에 `authorizer=mtls subjects=5`를 남기고 시작함([권한](../temporal.md#권한))
 
 ### OpenSearch
 
