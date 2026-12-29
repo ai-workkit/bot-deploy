@@ -1,5 +1,5 @@
 # 상위 Application(argocd/root.yaml)이 사내 값 저장소의 bot-platform/argocd.yaml로 덮음
-repoURL: https://github.com/bot-loop/bot-deploy.git
+repoURL: https://github.com/ai-workkit/bot-deploy.git
 # 되돌림 때만 커밋 SHA로 바꿈
 targetRevision: main
 project: default

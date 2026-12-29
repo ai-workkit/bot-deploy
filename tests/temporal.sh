@@ -187,7 +187,7 @@ def company_runs_three_of_each():
 
 def compose_runs_all_services_in_one():
     for target in COMPOSE:
-        servers = [(n, s) for n, s in compose(target)["services"].items() if s["image"].startswith("ghcr.io/bot-loop/temporal-server:")]
+        servers = [(n, s) for n, s in compose(target)["services"].items() if s["image"].startswith("ghcr.io/ai-workkit/temporal-server:")]
         check([n for n, _ in servers] == ["temporal"], f"{target}: 서버 {[n for n, _ in servers]}")
         env = servers[0][1]["environment"]
         for key in ("SERVICES", "TEMPORAL_SERVICES"):

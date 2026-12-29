@@ -10,7 +10,7 @@
 | 네임스페이스 | Job | Job | 일회성 서비스 `temporal-namespaces` |
 | `temporal-pg` | 3인스턴스, `max_connections` 300 | 1인스턴스, 300 | 1인스턴스, 100 |
 
-- 서버 이미지는 공식 이미지에 [주체별 권한 검사](#권한)를 넣은 `ghcr.io/bot-loop/temporal-server`, 스키마와 CLI는 `temporalio/admin-tools`. 다른 서버 이미지는 `templates/temporal/validate.yaml`이 렌더링에서 거부함. 시작할 때 스키마를 함께 만드는 개발용 `auto-setup` 이미지도 어느 자리에서나 거부함
+- 서버 이미지는 공식 이미지에 [주체별 권한 검사](#권한)를 넣은 `ghcr.io/ai-workkit/temporal-server`, 스키마와 CLI는 `temporalio/admin-tools`. 다른 서버 이미지는 `templates/temporal/validate.yaml`이 렌더링에서 거부함. 시작할 때 스키마를 함께 만드는 개발용 `auto-setup` 이미지도 어느 자리에서나 거부함
 - `numHistoryShards`는 512. 만든 뒤 바꿀 수 없어 `values.schema.json`이 다른 값을 거부함. 서버는 설정과 DB에 기록된 값이 다르면 DB의 값을 씀
 
 ## 노드 하나를 비울 때
@@ -198,7 +198,7 @@ Compose의 갱신 명령은 CA에 따라 다름
 - 공통 CA가 다른 곳에 같은 CN을 서명하면 그 주체의 권한을 얻음. 사내 CA를 쓸 때 [권한](#권한) 표의 CN은 이 플랫폼에만 발급하게 해야 함
 - internode 포트는 CA만 봄. `temporal-internode-tls`의 키나 전용 CA의 키를 읽은 쪽은 history와 matching에 직접 접속할 수 있음. CA 키는 쿠버네티스에서는 네임스페이스의 Secret `temporal-internode-ca`, Compose에서는 인증서 디렉터리의 `temporal-internode-ca.key`에 있음
 - cert-manager가 internode 전용 CA를 갱신한 뒤 180일 동안 서버를 한 번도 다시 띄우지 않으면 서비스 사이의 새 접속이 실패함. [재시작 경보](#internode-ca를-갱신한-뒤의-재시작-경보)는 알리기만 하고 다시 띄우는 것은 사람이 함
-- Codec Server는 frontend에 접속하지 않아 인증서를 만들지 않음([bot-runtime의 구현](https://github.com/bot-loop/bot-runtime/blob/main/cmd/codec-server/main.go) 확인). 접속이 생기면 `tls.certificates`에 더함
+- Codec Server는 frontend에 접속하지 않아 인증서를 만들지 않음([bot-runtime의 구현](https://github.com/ai-workkit/bot-runtime/blob/main/cmd/codec-server/main.go) 확인). 접속이 생기면 `tls.certificates`에 더함
 
 ## 권한
 
@@ -373,7 +373,7 @@ UI 이미지(2.61.0)는 환경 변수를 설정 파일 틀 `config/docker.yaml`�
 
 ### 큐와 봇 그룹
 
-- 봇이 쓰는 큐의 이름이 곧 봇 그룹 이름: `core`, `agent`, `domain-<팀>`, `external-<봇>`([bot-runtime의 규칙](https://github.com/bot-loop/bot-runtime/blob/main/docs/design/tasks/rt-queues.md#이름-규칙)). 이 큐의 기록 규칙에는 라벨 `bot_group`이 붙고 경보 문구와 대시보드가 이 이름을 씀. `dispatcher`, `record`와 Temporal 내부 큐는 `taskqueue`만 있음
+- 봇이 쓰는 큐의 이름이 곧 봇 그룹 이름: `core`, `agent`, `domain-<팀>`, `external-<봇>`([bot-runtime의 규칙](https://github.com/ai-workkit/bot-runtime/blob/main/docs/design/tasks/rt-queues.md#이름-규칙)). 이 큐의 기록 규칙에는 라벨 `bot_group`이 붙고 경보 문구와 대시보드가 이 이름을 씀. `dispatcher`, `record`와 Temporal 내부 큐는 `taskqueue`만 있음
 - 서버는 기본 설정에서 라벨 값의 `-`를 `_`로 바꿈. `domain-docs-team`이 `domain_docs_team`이 되므로 `metrics.prometheus.sanitizeOptions`로 `-`를 그대로 두게 함. 값은 `values.yaml`과 `compose/data.yaml`이 같음
 - 서버는 5분 동안 쓰지 않은 큐를 메모리에서 내리고 백로그 지표를 0으로 냄(서버 1.33.0 소스와 실행으로 확인). 워커가 없는 큐는 작업이 남아 있어도 0이 되므로 기록 규칙 `temporal:task_queue:unpolled_backlog`가 마지막 값을 워커가 다시 물을 때까지 이어 감
   - 내려간 파티션의 작업은 빠지므로 경보의 건수는 「이상」으로 읽음

@@ -28,7 +28,7 @@
 
 ### 도구는 따로, SQL은 서비스 이미지에
 
-- 도구 이미지(`ghcr.io/bot-loop/migrate`)가 정적 실행 파일을 공유 볼륨에 복사하고, 서비스 이미지로 띄운 컨테이너가 그 파일을 실행해 자기 `/migrations`를 읽음
+- 도구 이미지(`ghcr.io/ai-workkit/migrate`)가 정적 실행 파일을 공유 볼륨에 복사하고, 서비스 이미지로 띄운 컨테이너가 그 파일을 실행해 자기 `/migrations`를 읽음
 - SQL과 서비스 코드의 다이제스트가 같으므로 서비스와 다른 버전의 SQL이 적용될 수 없음
 - 잠금 상한과 거부 규칙은 도구에 있어 서비스가 바꾸거나 옛 버전으로 우회하지 못함
 - 서비스 이미지에 셸과 `cp`가 없어도 됨. 서비스 이미지에서 SQL을 꺼내 오는 방식은 `cp`가 필요해 쓰지 않음
@@ -217,7 +217,7 @@ SELECT n.nspname || '.' || c.relname, coalesce(a.attname, ''),
 migrate:
   # 첫 발행 전이라 비어 있음. services가 있으면 렌더링이 실패함
   image:
-    repository: ghcr.io/bot-loop/migrate
+    repository: ghcr.io/ai-workkit/migrate
     tag: ""
   databases:
     runtime:
@@ -365,10 +365,10 @@ services:
 services:
   migrate-install:
     extends: {file: migrate/base.yaml, service: install}
-    image: ghcr.io/bot-loop/migrate:<태그>@sha256:<다이제스트>
+    image: ghcr.io/ai-workkit/migrate:<태그>@sha256:<다이제스트>
   migrate-bot-approval:
     extends: {file: migrate/base.yaml, service: up}
-    image: &bot-approval ghcr.io/bot-loop/bot-approval:<태그>@sha256:<다이제스트>
+    image: &bot-approval ghcr.io/ai-workkit/bot-approval:<태그>@sha256:<다이제스트>
     environment:
       MIGRATE_SERVICE: bot-approval
       MIGRATE_RELEASE: *bot-approval

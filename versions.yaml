@@ -84,7 +84,7 @@ images:
     tag: "1.26.2-202612211230-trixie"
     digest: sha256:8de393efefa500815547af9008474a8af5ae7b1d50ef2197a027443c345d7b28
   - name: server
-    repository: ghcr.io/bot-loop/temporal-server
+    repository: ghcr.io/ai-workkit/temporal-server
     tag: "1.33.0-53ceb09743fb"
     digest: sha256:76a3542e7d076014ec1d314368199c8a7ecad52eab6df34f52b808e650d3df7b
   - name: admin-tools
