@@ -85,8 +85,8 @@ images:
     digest: sha256:8de393efefa500815547af9008474a8af5ae7b1d50ef2197a027443c345d7b28
   - name: server
     repository: ghcr.io/ai-workkit/temporal-server
-    tag: "1.33.0-53ceb09743fb"
-    digest: sha256:76a3542e7d076014ec1d314368199c8a7ecad52eab6df34f52b808e650d3df7b
+    tag: "1.33.0-5792091219df"
+    digest: sha256:15ae063fa9dc8e9a1cd1d94674c1368be0b4776cafdf68c375178d909f84c604
   - name: admin-tools
     repository: docker.io/temporalio/admin-tools
     tag: "1.33.0"
