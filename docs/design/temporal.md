@@ -26,14 +26,14 @@
 
 `tests/temporal.sh kind`가 PR마다 CI에서 잼. 워커 노드 하나를 `kubectl drain`으로 비우는 동안 쉬지 않는 워크플로 넷과 1초마다 새로 시작하는 짧은 워크플로를 돌리고 흐름마다 완료 사이의 가장 긴 공백을 잼. 공백이나 새 워크플로의 지연이 60초를 넘거나 끝나지 않은 실행이 하나라도 있으면 테스트가 실패함.
 
-2026-12-25의 [실행](https://github.com/bot-loop/bot-deploy/actions/runs/51713108612). 쉬지 않는 워크플로 칸은 넷 가운데 가장 긴 값.
+2026-12-25의 [실행](https://github.com/ai-workkit/bot-deploy/actions/runs/51713108612). 쉬지 않는 워크플로 칸은 넷 가운데 가장 긴 값.
 
 | 비운 노드 | 비우는 데 | 쉬지 않는 워크플로의 공백 | 새 워크플로의 완료 사이 공백 | 새 워크플로의 가장 긴 지연 | 다시 보낸 시작 요청 |
 |---|---|---|---|---|---|
 | `temporal-pg` 대기 서버가 있는 노드 | 4.0초 | 11.5초 | 4.0초 | 3.1초 | 0번 |
 | `temporal-pg` 주 서버가 있는 노드 | 23.8초 | 18.6초 | 17.9초 | 17.0초 | 3번 |
 
-- 시작한 새 워크플로 167건이 모두 끝남. 앞선 실행 둘([1](https://github.com/bot-loop/bot-deploy/actions/runs/51708365540), [2](https://github.com/bot-loop/bot-deploy/actions/runs/51710522570))의 가장 긴 공백은 대기 노드 13.3초와 5.7초, 주 노드 24.4초
+- 시작한 새 워크플로 167건이 모두 끝남. 앞선 실행 둘([1](https://github.com/ai-workkit/bot-deploy/actions/runs/51708365540), [2](https://github.com/ai-workkit/bot-deploy/actions/runs/51710522570))의 가장 긴 공백은 대기 노드 13.3초와 5.7초, 주 노드 24.4초
 - 주 서버가 있는 노드를 비우면 CNPG가 주 서버를 옮기는 동안 Temporal도 쓰지 못함. 진행하던 워크플로는 저절로 이어지지만 새 시작 요청은 SDK의 제한 시간 10초를 넘겨 `context deadline exceeded`로 실패할 수 있음. 위 두 번째 실행에서 7건이 실패함
   - 부르는 쪽은 정한 워크플로 ID와 `REJECT_DUPLICATE`로 다시 보내야 함. 앞 요청이 이미 시작했으면 같은 실행을 돌려받음. 시험 클라이언트가 이 방식임
 - 조건: GitHub Actions 러너의 kind, 쿠버네티스 1.37.0, 워커 3대, 사내 레플리카 수에 자원과 디스크만 줄임. 실제 부하와 사내 스토리지에서는 달라짐
@@ -181,7 +181,7 @@ Compose의 갱신 명령은 CA에 따라 다름
 
 ### 교체 측정
 
-`tests/temporal-mtls.sh`로 잼(2026-12-25, [CI 실행](https://github.com/bot-loop/bot-deploy/actions/runs/51764965799)). 1초마다 진행하는 워크플로 넷과 1초마다 새로 시작하는 워크플로를 돌리는 채로 internode, frontend, worker, 클라이언트 인증서를 모두 바꿈.
+`tests/temporal-mtls.sh`로 잼(2026-12-25, [CI 실행](https://github.com/ai-workkit/bot-deploy/actions/runs/51764965799)). 1초마다 진행하는 워크플로 넷과 1초마다 새로 시작하는 워크플로를 돌리는 채로 internode, frontend, worker, 클라이언트 인증서를 모두 바꿈.
 
 | 환경 | 잰 시간 | 가장 긴 공백 | 새 워크플로의 완료 사이 | 실패 | 서버 재시작 |
 |---|---|---|---|---|---|
@@ -422,7 +422,7 @@ bot-runtime의 워커는 아직 지표를 내지 않아 SDK 패널은 비어 있
 
 ### 발화 기록
 
-`tests/temporal-monitor.sh live`가 PR마다 CI의 Compose에서 경보를 울림. 2026-12-25의 [실행](https://github.com/bot-loop/bot-deploy/actions/runs/51730398718)
+`tests/temporal-monitor.sh live`가 PR마다 CI의 Compose에서 경보를 울림. 2026-12-25의 [실행](https://github.com/ai-workkit/bot-deploy/actions/runs/51730398718)
 
 | 경보 | 한 일 | 결과 |
 |---|---|---|

@@ -2,8 +2,8 @@
 # 구성요소를 실제로 띄우는 테스트가 함께 읽음. 저장소 루트에서 source
 
 # 예제 실행 기록을 보내는 명령. 버전을 고정함
-emit_module=github.com/bot-loop/bot-record
-emit_version=v0.1.2-0.20261222133832-8c893a09bee4
+emit_module=github.com/ai-workkit/bot-record
+emit_version=v0.1.2-0.20261229172504-e123192000be
 
 # build_example_run <새 폴더> [GOOS]: 폴더에 botrecord-emit과 예제 실행 기록 run.json을 만듦. GOOS가 없으면 이 기기용
 build_example_run() {

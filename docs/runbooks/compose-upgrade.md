@@ -165,7 +165,7 @@ A가 주 서버, B가 대기 서버. `dc`와 `pgs`는 [수동 승격 런북](pos
 
 `tests/compose-upgrade.sh`가 실제 Compose 파일에서 Postgres, 백업, Temporal, 예시 서비스를 골라 띄우고 이 문서의 명령을 실행함. DB는 작은 시험용. 쓰기 공백은 한 줄씩 계속 커밋하는 클라이언트에서 확인된 커밋 사이의 가장 긴 간격.
 
-2026-12-25, GitHub Actions 러너([실행 기록](https://github.com/bot-loop/bot-deploy/actions/runs/51773827831/job/160057306190))
+2026-12-25, GitHub Actions 러너([실행 기록](https://github.com/ai-workkit/bot-deploy/actions/runs/51773827831/job/160057306190))
 
 | 대상 | 버전 | 결과 |
 |---|---|---|

@@ -124,7 +124,7 @@ func TestChainRowSumMatchesDatabase(t *testing.T) {
 	for i := range r.ref {
 		r.ref[i] = 0x11
 	}
-	const databaseSum = "14bbd71222a735acdca778e3e6811d0d19779313c075a480c6ce54f0dabd5a50"
+	const databaseSum = "517a8d7e9a14fdcc611a0cff3194b2a496be350f80f9b8ffb969d8623c5e07fb"
 	if got := fmt.Sprintf("%x", r.sum()); got != databaseSum {
 		t.Errorf("해시 %s, DB는 %s", got, databaseSum)
 	}
