@@ -108,7 +108,7 @@ type chainRow struct {
 }
 
 func (r chainRow) sum() []byte {
-	b := []byte("bot-loop/action-log/v1\x00")
+	b := []byte("ai-workkit/action-log/v1\x00")
 	b = binary.BigEndian.AppendUint64(b, uint64(r.seq))
 	b = append(b, r.prev...)
 	b = append(b, r.ref[:]...)

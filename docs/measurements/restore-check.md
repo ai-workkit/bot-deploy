@@ -10,6 +10,6 @@
 | 2026-12-25 | CI, Compose, 시점 복구 | `runtime-pg` | 8MiB | 1.7초 | heartbeat가 목표보다 7초 앞, 목표 뒤에 넣은 행 없음 |
 | 2026-12-25 | CI, kind | `runtime-pg` | 7MiB | 51.4초 | heartbeat 20초 앞, 표 2개 300행, inbox 마지막 이벤트 일치 |
 
-- [CI 실행](https://github.com/bot-loop/bot-deploy/actions/runs/51652417570/job/159661447377). 원격 저장소는 같은 러너의 SeaweedFS
+- [CI 실행](https://github.com/ai-workkit/bot-deploy/actions/runs/51652417570/job/159661447377). 원격 저장소는 같은 러너의 SeaweedFS
 - 데이터가 작아 운영의 복구 시간을 가늠하는 데 쓸 수 없음. kind의 값에는 CNPG가 파드를 만들고 준비되기까지의 시간이 들어 있음
 - 운영 백업의 첫 리허설은 이미지를 고정해 켠 뒤 적음

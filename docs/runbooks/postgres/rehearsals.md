@@ -43,7 +43,7 @@
 백업 플러그인이 멈춘 채 주 서버를 잃은 장애에서 [플러그인을 떼고 승격](plugin-bypass.md)의 2, 3, 4를 런북에 적힌 명령대로 실행함. `tests/cnpg-failover.sh`가 PR마다 같은 절차를 돌림
 
 - 종류: 리허설
-- 환경: A, [GitHub Actions 러너](https://github.com/bot-loop/bot-deploy/actions/runs/52268999533)의 kind, 쿠버네티스 1.37.0, 워커 3대, CNPG 1.31.0, Barman 플러그인 0.16.0, `runtime-pg` 3인스턴스, 작은 DB에 `INSERT`를 넷이 반복. 원격지 replica cluster를 켠 주 데이터센터처럼 `replica`와 `externalClusters`를 둠
+- 환경: A, [GitHub Actions 러너](https://github.com/ai-workkit/bot-deploy/actions/runs/52268999533)의 kind, 쿠버네티스 1.37.0, 워커 3대, CNPG 1.31.0, Barman 플러그인 0.16.0, `runtime-pg` 3인스턴스, 작은 DB에 `INSERT`를 넷이 반복. 원격지 replica cluster를 켠 주 데이터센터처럼 `replica`와 `externalClusters`를 둠
 - 장애: 플러그인을 0개로 줄이고 주 서버 파드를 삭제
 - 경보: 이 검사에는 Prometheus가 없어 보지 않음
 - 쓰기 중단: 따로 재지 않음. 장애 뒤 90초 동안 승격하지 않았고, 떼고 3초에 승격

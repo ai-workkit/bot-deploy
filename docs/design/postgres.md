@@ -67,7 +67,7 @@
 
 ### 장애 조치 측정
 
-`tests/cnpg-failover.sh`가 PR마다 CI에서 잼. 아래는 2026-12-23의 실행 다섯 번([1](https://github.com/bot-loop/bot-deploy/actions/runs/51158667620), [2](https://github.com/bot-loop/bot-deploy/actions/runs/51160128042), [3](https://github.com/bot-loop/bot-deploy/actions/runs/51161718438), [4](https://github.com/bot-loop/bot-deploy/actions/runs/51163318784), [5](https://github.com/bot-loop/bot-deploy/actions/runs/51167449903)).
+`tests/cnpg-failover.sh`가 PR마다 CI에서 잼. 아래는 2026-12-23의 실행 다섯 번([1](https://github.com/ai-workkit/bot-deploy/actions/runs/51158667620), [2](https://github.com/ai-workkit/bot-deploy/actions/runs/51160128042), [3](https://github.com/ai-workkit/bot-deploy/actions/runs/51161718438), [4](https://github.com/ai-workkit/bot-deploy/actions/runs/51163318784), [5](https://github.com/ai-workkit/bot-deploy/actions/runs/51167449903)).
 
 | 장애 | 승격(초) | 쓰기 재개(초) | 확인된 커밋 유실 |
 |---|---|---|---|
@@ -95,7 +95,7 @@
 
 - 두 번째 구간
   - 2~5초인 65건은 모두 운영자 리더가 차단한 노드에 있어 새 리더가 선 실행이고, 30초 이상인 217건은 모두 리더가 남은 실행
-  - 남은 리더의 옛 주 서버 상태 조회가 `Client.Timeout`(요청 제한 30초, `defaultRequestTimeout`)으로 끝난 직후 장애 조치가 시작됨([`primaryLease`를 줄인 첫 실행](https://github.com/bot-loop/bot-deploy/actions/runs/52123216963): 82초에 시작, 37초 구간). 그동안 조정이 멈춤
+  - 남은 리더의 옛 주 서버 상태 조회가 `Client.Timeout`(요청 제한 30초, `defaultRequestTimeout`)으로 끝난 직후 장애 조치가 시작됨([`primaryLease`를 줄인 첫 실행](https://github.com/ai-workkit/bot-deploy/actions/runs/52123216963): 82초에 시작, 37초 구간). 그동안 조정이 멈춤
   - 추정: 끊기기 전에 맺어 둔 HTTP 연결을 다시 씀. 새 접속이면 접속 제한 2초에 `dial ... i/o timeout`으로 끝나며 그 뒤의 조회는 그렇게 끝남. 37초의 나머지 7초는 확인하지 못함
   - `tests/cnpg-failover.sh`가 상태 조회의 실패 사유를 출력함
 - 앞의 두 구간은 합쳐 최대 약 93초이고 차트에서 줄일 수 없음. 세 번째 구간의 lease 대기를 10초로 줄임
@@ -157,7 +157,7 @@
 - 저장소가 오래 멈추면 WAL 볼륨이 차고 쓰기가 멈춤. C와 같이 WAL을 버리지 않고 경보로 먼저 알림
 
 - 아카이브와 기본 백업의 경보는 [모니터링과 경보](#모니터링과-경보)의 표에 있음
-- 실패 횟수(`failed_count`)로는 경보를 걸지 않음. 저장소가 응답하지 않으면 업로드가 재시도를 마칠 때까지 실패로 세지 않음. 저장소를 멈춘 측정에서 나이는 304초에 5분을 넘었고 실패 횟수는 357초에 처음 늘었음. 저장소를 다시 띄우고 31초 뒤 아카이브가 이어짐([CI 실행](https://github.com/bot-loop/bot-deploy/actions/runs/51238386232))
+- 실패 횟수(`failed_count`)로는 경보를 걸지 않음. 저장소가 응답하지 않으면 업로드가 재시도를 마칠 때까지 실패로 세지 않음. 저장소를 멈춘 측정에서 나이는 304초에 5분을 넘었고 실패 횟수는 357초에 처음 늘었음. 저장소를 다시 띄우고 31초 뒤 아카이브가 이어짐([CI 실행](https://github.com/ai-workkit/bot-deploy/actions/runs/51238386232))
 - 지표는 CNPG 내장 exporter의 `cnpg_pg_stat_archiver_*`. 기본 백업 나이는 플러그인의 `barman_cloud_cloudnative_pg_io_last_available_backup_timestamp`
 - 절차는 [시점 복구 런북](../runbooks/postgres-cnpg-restore.md)
 
@@ -360,7 +360,7 @@ A는 CNPG `Pooler`(`charts/bot-platform/templates/pooler/`), B와 C는 같은 �
 - 조건: GitHub Actions 러너의 kind, 쿠버네티스 1.37.0, 워커 3대, `ontology-pg` 3인스턴스, 풀마다 파드 2개, 빈 DB. 차트의 NetworkPolicy 적용
 - 부하: 접속을 유지한 채 0.1초마다 요청하는 흐름 여덟(쓰기 풀 넷, 읽기 풀 넷). 실패하면 0.2초 뒤에 다시 접속
 - 재연결 시간은 장애를 넣은 뒤 한 흐름에서 성공과 성공 사이의 가장 긴 간격. 실패 요청 수는 오류로 끝난 요청이나 접속 시도의 수
-- 아래는 2026-12-24의 실행 두 번([1](https://github.com/bot-loop/bot-deploy/actions/runs/51499222324), [2](https://github.com/bot-loop/bot-deploy/actions/runs/51506286591))
+- 아래는 2026-12-24의 실행 두 번([1](https://github.com/ai-workkit/bot-deploy/actions/runs/51499222324), [2](https://github.com/ai-workkit/bot-deploy/actions/runs/51506286591))
 
 | 장애 | 실행 | 승격(초) | 쓰기 풀 재연결(초) | 쓰기 풀 실패 요청 | 읽기 풀 재연결(초) | 읽기 풀 실패 요청 | 확인된 커밋 유실 |
 |---|---|---|---|---|---|---|---|

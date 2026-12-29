@@ -295,7 +295,7 @@ MASKED = {
 LEFTOVER = r"\d{4}|gildong|foo|[aA]1|eyJ|c2ln|KEY"
 KEPT = ["1766450123456789012", "1766450123456", "0.0234567891", "2026-12-23T05:46:30.123Z", "192.168.0.1", "v1.2.3",
         "PROJ-1", "a01012345678b9f0a01012345678b9f0", "task-implementation-of-something-long", "review-bot", "1234567890",
-        "github.com/bot-loop/bot-deploy"]
+        "github.com/ai-workkit/bot-deploy"]
 # 값의 형식과 상관없이 이름만으로 값 전체를 가리는 속성
 MASKED_NAMES = ["password", "db.password", "DB_PASSWORD", "passwd", "secret", "client_secret", "clientSecret",
                 "api_key", "api-key", "x-api-key", "openai.apiKey", "authorization", "http.request.header.authorization",

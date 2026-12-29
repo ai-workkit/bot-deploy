@@ -1,4 +1,4 @@
--- ontology 저장소의 migrations/0004_action_log.sql에서 연쇄에 필요한 것만 옮김. 해시의 형식이 바뀌면 함께 고침
+-- ontology 저장소의 migrations/0004_action_log.sql에서 연쇄에 필요한 것만 옮김. action_log_hash()는 0021_action_log_prefix.sql의 것. 해시의 형식이 바뀌면 함께 고침
 CREATE TABLE action_log (
     seq bigint PRIMARY KEY,
     ref uuid NOT NULL,
@@ -16,7 +16,7 @@ INSERT INTO action_log_head (seq, hash) VALUES (0, decode(repeat('00', 32), 'hex
 
 CREATE FUNCTION action_log_hash(seq bigint, prev_hash bytea, ref uuid, digest bytea, kind text) RETURNS bytea
 LANGUAGE sql IMMUTABLE
-RETURN sha256('bot-loop/action-log/v1\000'::bytea || int8send(seq) || prev_hash || uuid_send(ref) || digest || convert_to(kind, 'UTF8'));
+RETURN sha256('ai-workkit/action-log/v1\000'::bytea || int8send(seq) || prev_hash || uuid_send(ref) || digest || convert_to(kind, 'UTF8'));
 
 CREATE FUNCTION extend_action_log(ref uuid, kind text, digest bytea) RETURNS void
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$

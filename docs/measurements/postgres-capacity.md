@@ -129,8 +129,8 @@ go run ./tools/pg-capacity estimate compose
 
 - `obj_endpoint`에는 최근 14일의 시간별 p50, p99가 UTC 시각을 키로 한 336개씩 들어 있음
 - 수집기는 한 시간에 두 번(출처 속성, 파생 속성) 고치고, 이력 트리거가 그때마다 이전 행 전체를 남김. 한 행이 8,481B라 Endpoint 하나에 한 시간 16,962B
-- ontology의 [Endpoint 수집 문서](https://github.com/bot-loop/ontology/blob/d3f8557/docs/design/collector-endpoint.md#크기)가 수집기를 실제로 돌려 잰 값도 한 시간 약 16KB, 2,000개면 13개월에 약 300GB
-- 시간별 값을 이력에서 뺄지는 정해지지 않음. 실제 Endpoint 수를 확인한 뒤 정하기로 되어 있어(bot-loop/ontology#39) 지금은 모두 남는다고 보고 산정함
+- ontology의 [Endpoint 수집 문서](https://github.com/ai-workkit/ontology/blob/d3f8557/docs/design/collector-endpoint.md#크기)가 수집기를 실제로 돌려 잰 값도 한 시간 약 16KB, 2,000개면 13개월에 약 300GB
+- 시간별 값을 이력에서 뺄지는 정해지지 않음. 실제 Endpoint 수를 확인한 뒤 정하기로 되어 있어(ai-workkit/ontology#39) 지금은 모두 남는다고 보고 산정함
 - 만든 볼륨은 줄일 수 없으므로 사내 클러스터를 만들기 전에 정해지면 행 크기를 다시 재고 `ontology`의 1200Gi를 낮춤
 
 지우는 작업이 없어 1년 내내 느는 표

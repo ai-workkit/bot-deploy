@@ -262,7 +262,7 @@ CNPG 마이너는 약 석 달마다 나오고, 다음 마이너가 나온 뒤 �
 | 2026-12-23 | 17.12 → 18.7 | in-place | 87초 | 확인된 커밋 98건 유실 0건, 행 수 일치 |
 | 2026-12-23 | 18.7 → 17.12 | 업그레이드 전 백업에서 `target` 시각으로 복구 | 재지 않음 | 업그레이드 직전의 행 수와 일치 |
 
-- 실행: [51358046000](https://github.com/bot-loop/bot-deploy/actions/runs/51358046000)의 `cnpg-upgrade` 잡
+- 실행: [51358046000](https://github.com/ai-workkit/bot-deploy/actions/runs/51358046000)의 `cnpg-upgrade` 잡
 - 같은 날 앞선 실행들의 쓰기 중단: 마이너 10~13초, 논리 복제 3~4초, in-place 84~85초
 - 실패한 메이저는 `pg_upgrade`가 거부하는 `regproc` 열을 만들어 일으킴
 
