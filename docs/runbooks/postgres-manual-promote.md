@@ -39,7 +39,13 @@ pgs='runtime ontology temporal langfuse'
 ## 처음 만들기
 
 1. 두 서버에서 `tests/compose.sh check --pair env/company.env env/company.private.env`
-2. A에서 `PG_INIT=allow dc up -d --wait`
+2. A에서 전체를 올리고 백업 컨테이너를 뺀 서비스를 기다림. 4번 전에는 대기 동기가 없어 백업 컨테이너가 약 2분 뒤부터 `동기 대기 없음` 경보로 unhealthy이고, `--wait`의 대상이면 다시 실행할 때 실패함
+
+   ```sh
+   PG_INIT=allow dc up -d
+   PG_INIT=allow dc up -d --wait $(dc config --services | grep -v -- '-pg-backup$')
+   ```
+
 3. B에서 Postgres와 백업, 중계기만 띄움. 빈 볼륨이면 A에서 복제해 옴
 
    ```sh
@@ -88,7 +94,7 @@ for pg in $pgs; do dc exec $pg-pg-backup pg-ops promote --isolated 10.0.0.10 || 
 
 - PgBouncer와 앱은 같은 서버의 `<이름>-pg-rw`를 부름. B에서 나머지 서비스를 띄우면 대상이 B의 새 주 서버가 됨
 - 백업 컨테이너는 목록에서 뺌. 승격한 서버에는 동기 대기가 없어 약 2분 뒤부터 `동기 대기 없음` 경보로 unhealthy이고, `--wait`의 대상이면 명령이 실패로 끝남
-- A가 대기로 돌아와 `sync-on`을 마치기 전에는 서비스를 지정하지 않은 `dc up -d --wait`와 `compose/deploy.sh`도 같은 이유로 실패로 끝날 수 있음
+- A가 대기로 돌아와 `sync-on`을 마치기 전에는 서비스를 지정하지 않은 `dc up -d --wait`도 같은 이유로 실패로 끝날 수 있음. `compose/deploy.sh`는 그 경보만 넘기고 성공함
 
 ```sh
 dc up -d --wait $(dc config --services | grep -v -- '-pg-backup$')

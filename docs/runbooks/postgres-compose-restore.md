@@ -23,7 +23,15 @@
    - 네 클러스터를 함께 받으면 회선을 나눠 씀. 급한 순서는 `runtime-pg`, `ontology-pg`, `temporal-pg`, `langfuse-pg`
    - 복구가 끝날 때까지 컨테이너는 unhealthy. 재시작하면 처음부터 다시 받음
 4. 마지막 heartbeat가 잃은 구간의 시작. 장애 기록에 적음
-5. `dc up -d --wait`로 나머지를 띄움. 백업 컨테이너가 새 디스크에 전체 백업을 시작
+5. 나머지를 띄움. 백업 컨테이너가 새 디스크에 전체 백업을 시작
+   - 서버 1대: `dc up -d --wait`
+   - 서버 2대: 전체를 올리고 백업 컨테이너를 뺀 서비스를 기다림. 둘째 서버를 대기로 붙이고 `sync-on`하기([처음 만들기](postgres-manual-promote.md#처음-만들기) 3, 4번) 전에는 백업 컨테이너가 약 2분 뒤부터 `동기 대기 없음` 경보로 unhealthy이고, `--wait`의 대상이면 명령이 실패로 끝남
+
+   ```sh
+   dc up -d
+   dc up -d --wait $(dc config --services | grep -v -- '-pg-backup$')
+   ```
+
 6. `dc exec runtime-pg-backup pg-ops check`가 0으로 끝나는지 확인
 
 ## 특정 시각으로 복구

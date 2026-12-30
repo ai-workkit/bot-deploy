@@ -303,7 +303,8 @@ SH
   chmod +x "$stub/docker"
   : >"$stub/calls"
   PATH="$stub:$PATH" compose/deploy.sh "$@" || return 1
-  grep ' up -d --wait$' "$stub/calls" | grep -oE 'compose/[a-z/]+\.yaml'
+  # 서버 2대의 첫 up은 --wait 없이 전체를 올림
+  grep -E ' up -d( --wait)?$' "$stub/calls" | grep -oE 'compose/[a-z/]+\.yaml'
 }
 deploy_keeps_pair_on_two_servers() {
   local company=(env/company.env tests/fixtures/compose/company-site.env)
@@ -312,11 +313,42 @@ deploy_keeps_pair_on_two_servers() {
       "$(up_files "${company[@]}" tests/fixtures/compose/company-pair.env)"
 }
 
+# backup_health <exec이 낼 말>...: 서버 2대 배포에서 pg-ops health가 차례로 그 말을 냄. 빈 말은 정상, 마지막 말은 되풀이
+backup_health() {
+  local stub=$tmp/health
+  mkdir -p "$stub"
+  printf '%s\n' "$@" >"$stub/answers"
+  cat >"$stub/docker" <<SH
+#!/bin/sh
+case " \$* " in
+  *" config "*) exec "$(command -v docker)" "\$@" ;;
+  *" exec "*)
+    answer=\$(head -n 1 "$stub/answers")
+    [ "\$(wc -l <"$stub/answers")" -le 1 ] || sed -i.bak 1d "$stub/answers"
+    [ -z "\$answer" ] || { printf '%b\\n' "\$answer"; exit 1; } ;;
+esac
+SH
+  chmod +x "$stub/docker"
+  PATH="$stub:$PATH" compose/deploy.sh env/company.env tests/fixtures/compose/company-site.env \
+    tests/fixtures/compose/company-pair.env
+}
+deploy_tolerates_only_the_sync_alert() {
+  backup_health '' && backup_health '동기 대기 없음' && backup_health '감시가 멈춤' '' &&
+    backup_health '감시가 멈춤' '동기 대기 없음' || return 1
+  local answer
+  for answer in 'WAL 아카이브가 400초 전에 멈춤' '동기 대기 없음\nWAL 아카이브가 400초 전에 멈춤'; do
+    if backup_health "$answer" 2>"$tmp/err" || ! grep -qF -- '-pg-backup가 정상이 아님' "$tmp/err"; then
+      echo "넘김: $answer"
+      return 1
+    fi
+  done
+}
+
 make_chart "$tmp/chart" && render_fixture || exit 2
 run renders_no_job_without_services databases_match_clusters network_opens_only_migration_databases \
   job_only_in_services_stage job_is_blocking_hook job_uses_service_image job_containers_are_restricted \
   unpinned_tool_rejected unknown_service_rejected unknown_database_rejected compose_fixture_passes_rules \
-  same_env_keys_in_helm_and_compose deploy_requires_env_file deploy_keeps_pair_on_two_servers go_db_tests \
+  same_env_keys_in_helm_and_compose deploy_requires_env_file deploy_keeps_pair_on_two_servers deploy_tolerates_only_the_sync_alert go_db_tests \
   compose_first_install compose_lock_contention_keeps_old_service compose_new_service_runs_after_success \
   old_service_runs_on_new_schema compose_failed_migration_keeps_old_service
 finish
