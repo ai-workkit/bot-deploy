@@ -697,6 +697,34 @@ containers_keep_secrets_out_of_inspect() {
   return "$found"
 }
 
+# 두 서버를 모두 잃고 2대 구성으로 복구한 서버. 대기를 붙이기 전이라 백업 컨테이너가 unhealthy여도 5번이 성공해야 함
+restore_command_succeeds_without_standby() {
+  local up rc=0
+  up=$(sed -n '/^## 새 서버에 최신 시점으로 복구/,/^6\. /p' docs/runbooks/postgres-compose-restore.md | sed -n 's/^ *\(dc up .*\)/\1/p')
+  [ "$(wc -l <<<"$up")" -eq 2 ] || fail "복구 런북 5번의 서버 2대용 dc up 명령이 둘이 아님: $up" || return 1
+  # 1대 구성으로 복구한 서버가 같은 저장소에 계속 쓰지 않게 내림
+  docker network disconnect "$id-c_backup" "$id-s3" && dc c down -v >/dev/null 2>&1 || return 1
+  start a restore runtime-pg || return 1
+  slice_keeping a 'pgbackrest-files|backup-relay|postgres-peer|runtime-pg(-roles|-backup)?' || return 1
+  # 앱 자리. 역할을 만드는 일회성 서비스는 기다리는 서비스가 있어야 종료 코드 0이 성공
+  IMAGE=$(image postgresql) yq -i '.services.app = {"image": strenv(IMAGE), "entrypoint": ["sleep", "600"],
+    "depends_on": {"runtime-pg-roles": {"condition": "service_completed_successfully"}},
+    "healthcheck": {"test": ["CMD", "true"], "interval": "1s"}}' "$work/slice.yaml" || return 1
+
+  # 처음에는 Postgres를 다시 만들고 백업 컨테이너를 새로 띄움
+  SLICE=$work/slice.yaml run_as a "$up" >"$work/out" 2>&1 || { cat "$work/out"; fail "복구 뒤 첫 기동이 실패함: $up"; return; }
+  until_ok 240 backup_unhealthy a || { ops a health; fail "복구한 서버의 백업 컨테이너가 unhealthy가 아님"; return; }
+  health_says a '동기 대기 없음' || { ops a health; fail "unhealthy의 이유가 다름"; return; }
+  SLICE=$work/slice.yaml run_as a "$up" >"$work/out" 2>&1 || { cat "$work/out"; fail "경보가 있는 서버에서 5번이 실패함: $up"; return; }
+  [ "$(dc a ps --format '{{.State}}' runtime-pg-backup)" = running ] || fail "백업 컨테이너가 떠 있지 않음" || return 1
+  health_says a '동기 대기 없음' || fail "경보가 사라짐" || return 1
+
+  # 앱이 뜨지 않으면 실패
+  yq -i '.services.app.healthcheck.test = ["CMD", "false"] | .services.app.healthcheck.retries = 3' "$work/slice.yaml" || return 1
+  SLICE=$work/slice.yaml run_as a "$up" >"$work/out" 2>&1 && rc=1
+  [ "$rc" = 0 ] || { cat "$work/out"; fail "앱이 뜨지 않았는데 5번이 성공함"; return; }
+}
+
 # CI는 레지스트리에서 받고, 이미지를 미리 넣은 곳은 PULL=never
 pull=${PULL:-missing}
 
@@ -713,7 +741,8 @@ for t in setup empty_volume_is_refused storage_certificate_is_verified local_val
   app_starts_after_promotion deploy_succeeds_after_promotion deploy_fails_when_app_does_not_start \
   old_primary_returns_as_standby \
   records_restore_points remote_restore_recovers_latest containers_keep_secrets_out_of_inspect \
-  point_in_time_restore_stops_at_target restore_rejects_wrong_time; do
+  point_in_time_restore_stops_at_target restore_rejects_wrong_time \
+  restore_command_succeeds_without_standby; do
   ran=$((ran + 1))
   t0=$SECONDS
   if "$t" >"$work/result" 2>&1; then
