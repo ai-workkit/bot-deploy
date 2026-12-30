@@ -179,7 +179,7 @@ func NewAuthorizer(logger log.Logger, metrics metrics.Handler) authorization.Aut
 
 ### 이미지
 
-- 이름 `ghcr.io/bot-loop/temporal-server`, 태그 `1.33.0-<트리 해시 앞 12자>`. 트리 해시는 `git rev-parse HEAD:temporal-server`. squash 병합 뒤에도 같은 소스면 값이 같음
+- 이름 `ghcr.io/ai-workkit/temporal-server`, 태그 `1.33.0-<트리 해시 앞 12자>`. 트리 해시는 `git rev-parse HEAD:temporal-server`. squash 병합 뒤에도 같은 소스면 값이 같음
 - `temporal-server/Dockerfile`은 다이제스트로 고정한 공식 `temporalio/server:1.33.0` 위에 `/usr/local/bin/temporal-server`만 덮어씀. 사용자(UID 1000)와 엔트리포인트는 공식 이미지의 값([Dockerfile](https://github.com/temporalio/temporal/blob/v1.33.0/docker/targets/server.Dockerfile)). 라벨 `org.opencontainers.image.source`로 이 저장소에 연결
 - 빌드: `CGO_ENABLED=0 go build -trimpath -buildvcs=false -tags disable_grpc_modules -ldflags='-s -w'`, linux의 amd64와 arm64. 공식 `main`을 이 옵션으로 빌드하면 폴더와 빌드 캐시가 달라도 해시가 같음(시제품 확인, 같은 기계)
 - 발행은 새 워크플로 `.github/workflows/temporal-server-image.yml`
@@ -276,7 +276,7 @@ func NewAuthorizer(logger log.Logger, metrics metrics.Handler) authorization.Aut
 
 | 값 | 막는 곳 |
 |---|---|
-| `temporal.server.image.repository`와 `temporal.server.<서비스>.image.repository`가 `ghcr.io/bot-loop/temporal-server`가 아님 | `templates/temporal/validate.yaml`. `values.schema.json`의 `image` 정의는 다른 이미지와 함께 쓰므로 여기서 봄 |
+| `temporal.server.image.repository`와 `temporal.server.<서비스>.image.repository`가 `ghcr.io/ai-workkit/temporal-server`가 아님 | `templates/temporal/validate.yaml`. `values.schema.json`의 `image` 정의는 다른 이미지와 함께 쓰므로 여기서 봄 |
 | `temporal.server.config.authorization` | `values.schema.json`에서 `false` |
 | `temporal.server.internal-frontend.enabled`가 `false`가 아님 | `values.schema.json`에서 `const: false` |
 | `temporal.server.dynamicConfig`의 위 네 키 | `values.schema.json`에서 `false` |
@@ -323,7 +323,7 @@ func NewAuthorizer(logger log.Logger, metrics metrics.Handler) authorization.Aut
 
 | 파일 | 지금 | 바꿀 것 |
 |---|---|---|
-| `tests/schema.sh` | `versions_match_rendered_images`가 서버 태그와 `platform.temporal`이 같다고 봄. 이미지를 `temporalio` 문자열로 고름 | 서버 태그는 `<platform.temporal>-<12자리 16진수>`. 정규식에 `bot-loop/temporal-server` |
+| `tests/schema.sh` | `versions_match_rendered_images`가 서버 태그와 `platform.temporal`이 같다고 봄. 이미지를 `temporalio` 문자열로 고름 | 서버 태그는 `<platform.temporal>-<12자리 16진수>`. 정규식에 `ai-workkit/temporal-server` |
 | `tests/temporal.sh` | `compose_runs_all_services_in_one`이 `docker.io/temporalio/server:`로 서버를 찾음. 흐름 클라이언트가 `temporal-web-tls` 하나로 시작과 폴링 | 새 접두사. 워커는 `bot-worker-tls`, 시작은 `bot-dispatcher-tls`(Compose와 kind 모두) |
 | `tests/temporal-mtls.sh` | 흐름과 CLI(네임스페이스 생성·삭제 포함)가 `bot-worker-tls` | 흐름은 위와 같이 둘. CLI는 `temporal-frontend-tls` |
 | `tests/temporal-monitor.sh` | 픽스처가 `temporal-web-tls` 하나 | 위와 같이 둘. `metrics_are_exported`는 0인 지표로 통과 |

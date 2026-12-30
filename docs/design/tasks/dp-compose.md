@@ -157,7 +157,7 @@ networks:
 - 설정 파일은 Helm이 렌더링한 `config_template.yaml`과 같은 구조. 다른 곳은 로그 수준 `info`, `publicClient.hostPort` `127.0.0.1:7233`, 두 datastore의 `maxConns: 10`·`maxIdleConns: 10`
 - 연결 상한이 없으면 Temporal이 `temporal-pg`의 연결 100개를 다 써서 `too many clients already`가 나고 `temporal-schema`가 실패함(시제품 확인). 상한은 서비스 4개 × 저장소 2개 × 10 = 80개로 잡음(계산값). 적용한 뒤 워크플로가 없는 상태에서 관측한 최대는 28개, 거부 0건
 - frontend와 internode 모두 mTLS. 클라이언트 인증서가 없는 접속은 거부(시제품 확인). 인증서 이름은 `dp-values.md`와 같음
-- 서버는 주체별 권한 검사를 넣은 `ghcr.io/bot-loop/temporal-server`. 로그에 `authorizer=mtls subjects=5`를 남기고 시작함([권한](../temporal.md#권한))
+- 서버는 주체별 권한 검사를 넣은 `ghcr.io/ai-workkit/temporal-server`. 로그에 `authorizer=mtls subjects=5`를 남기고 시작함([권한](../temporal.md#권한))
 
 ### OpenSearch
 
@@ -610,7 +610,7 @@ tests/images.sh
 - 상시 서비스의 주 프로세스를 하나씩 SIGKILL로 끝내 300초 안에 다시 시작해 `healthy`가 되는지 보고, 전부 끝낸 뒤 위의 확인을 되풀이
 - 실패하면 컨테이너 상태와 `docker compose logs`를 `out/compose-smoke/`에 두고 CI가 산출물 `compose-smoke`로 올림
 - 판정 함수는 `ci/compose/lib.sh`. `tests/compose-smoke.sh`가 비정상 헬스, 헬스체크 없음, 실패한 일회성 서비스, 없는 컨테이너, 돌아오지 않는 서비스를 만들어 실패하는지 확인
-- 관문 → 워커 → 기록은 봇 서비스가 들어온 뒤 bot-loop/bot-runtime#30에서 더함
+- 관문 → 워커 → 기록은 봇 서비스가 들어온 뒤 ai-workkit/bot-runtime#30에서 더함
 - 구현 확인(CI `ubuntu-24.04`, 2026-12-23): 이미지 내려받기 64초, 전체 기동 100초. 상시 서비스 27개가 SIGKILL 뒤 모두 복귀. 24개는 13초 안, SeaweedFS 18초, `langfuse-web` 28초, OpenSearch 52초
 
 ## 확인 못 한 것

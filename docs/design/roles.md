@@ -7,7 +7,7 @@
 | 클러스터 | 역할 | 쓰는 곳 | 권한 |
 |---|---|---|---|
 | `runtime` | `bot_approval` | bot-approval 서비스 | `approval_proposals`, `approval_approvers`의 `SELECT`, `INSERT`. `approval_proposals`는 `rejected_by`, `rejected_at`, `claimed_at`, `finished_at`, `run_err`만 `UPDATE` |
-| `runtime` | `bot_gateway` | 관문(`cmd/gateway`) | 접속과 스키마 `USAGE`까지. 표와 함수의 권한은 bot-runtime의 마이그레이션이 줌(bot-loop/bot-runtime#154). 아래 셋도 같음 |
+| `runtime` | `bot_gateway` | 관문(`cmd/gateway`) | 접속과 스키마 `USAGE`까지. 표와 함수의 권한은 bot-runtime의 마이그레이션이 줌(ai-workkit/bot-runtime#154). 아래 셋도 같음 |
 | `runtime` | `bot_dispatcher` | 디스패처(`cmd/dispatcher`) | |
 | `runtime` | `bot_worker` | 워커(`cmd/worker`) | |
 | `runtime` | `bot_publisher` | 게시기(`cmd/publisher`) | |

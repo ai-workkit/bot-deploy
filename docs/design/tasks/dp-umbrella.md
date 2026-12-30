@@ -97,7 +97,7 @@
 | `clickhouse-operator.manager.image` | `ghcr.io/clickhouse/clickhouse-operator` | `v0.0.9` | `sha256:4328397866ca951e114fc12c2840024315158bf08df4c52f1edb2936bf2fae0b` |
 | `postgres.image` | `ghcr.io/cloudnative-pg/postgresql` | `18.7-202612210809-standard-trixie` | `sha256:098d55e73d851849dc7eb0cc4d7f2c93c33c57696bcccccedbde746641e21b54` |
 | `postgres.pooler.image` | `ghcr.io/cloudnative-pg/pgbouncer` | `1.26.2-202612211230-trixie` | `sha256:8de393efefa500815547af9008474a8af5ae7b1d50ef2197a027443c345d7b28` |
-| `temporal.server.image` | `ghcr.io/bot-loop/temporal-server` | `1.33.0-53ceb09743fb` | `sha256:76a3542e7d076014ec1d314368199c8a7ecad52eab6df34f52b808e650d3df7b` |
+| `temporal.server.image` | `ghcr.io/ai-workkit/temporal-server` | `1.33.0-5792091219df` | `sha256:15ae063fa9dc8e9a1cd1d94674c1368be0b4776cafdf68c375178d909f84c604` |
 | `temporal.admintools.image` | `docker.io/temporalio/admin-tools` | `1.33.0` | `sha256:6a92ffde3fd4d949204e3216b0c749bcc536b2902ec808ea665059762fcca27f` |
 | `temporal.web.image` | `docker.io/temporalio/ui` | `2.61.0` | `sha256:182cf87609221e4629beb63e81642c04933b4527681f2ac0a669188e4cd2901a` |
 | `otel-collector.image` | `docker.io/otel/opentelemetry-collector-contrib` | `0.167.0` | `sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0` |
@@ -229,9 +229,9 @@ prerequisites:
         digest: sha256:cf1702d844d598bb53e8a4dd4effe4f841b3794859283f82fb8f450dd0e46802
 images:
   - name: server              # 저장소 경로의 마지막 마디. 직접 빌드하는 서버는 예외
-    repository: ghcr.io/bot-loop/temporal-server
-    tag: "1.33.0-53ceb09743fb" # 다이제스트를 뺀 태그
-    digest: sha256:76a3542e7d076014ec1d314368199c8a7ecad52eab6df34f52b808e650d3df7b
+    repository: ghcr.io/ai-workkit/temporal-server
+    tag: "1.33.0-5792091219df" # 다이제스트를 뺀 태그
+    digest: sha256:15ae063fa9dc8e9a1cd1d94674c1368be0b4776cafdf68c375178d909f84c604
 ```
 
 - 예시는 항목 하나씩만 적음. 파일에는 하위 차트 7개, 이미지 17개, cert-manager 이미지 5개가 모두 들어감
@@ -284,7 +284,7 @@ helm dependency build charts/bot-platform
 
 ### 서비스 차트 추가
 
-- 조건: 서비스 저장소가 이미지 다이제스트와 `oci://ghcr.io/bot-loop/charts/<서비스>` 차트를 냄
+- 조건: 서비스 저장소가 이미지 다이제스트와 `oci://ghcr.io/ai-workkit/charts/<서비스>` 차트를 냄
 - 한 PR에서 함께 고침: `Chart.yaml`(`tags: [services]`, `condition: workloads.enabled`)과 `Chart.lock`, `values.yaml`, `values.schema.json`(루트 키와 하위 차트 최상위 키), `versions.yaml`(차트와 이미지), `tools/deploy-consistency/services.yaml`과 `config/<서비스>.schema.json`(Compose 서비스와의 짝, 환경 변수 키)
 - DB를 쓰는 서비스는 `dp-migrate.md`의 「서비스를 처음 더하는 PR」 표도 같은 PR에서 고침
 - `services` 태그: Argo CD가 서비스를 데이터 다음 단계로 동기화(`dp-argocd.md`). 직접 설치의 1단계와 2단계에서도 `--set tags.services=false`를 줌

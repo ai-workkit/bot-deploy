@@ -31,7 +31,7 @@ import (
 	"go.temporal.io/server/common/primitives"
 	"go.temporal.io/server/temporal"
 
-	"github.com/bot-loop/bot-deploy/temporal-server/authz"
+	"github.com/ai-workkit/bot-deploy/temporal-server/authz"
 )
 
 func main() {

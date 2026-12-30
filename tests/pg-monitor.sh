@@ -205,7 +205,10 @@ SINK
   docker run -d --name "$id-webhook" --network "${id}_egress-obs" --network-alias egress-obs \
     -v "$tmp/sink.sh:/sink.sh:ro" "$(image busybox)" nc -lk -p 3128 -e /bin/sh /sink.sh
 }
-received() { docker logs "$id-webhook" 2>&1 | grep -F "$1" | grep -qF "$2"; }
+received() {
+  local log lines
+  log=$(docker logs "$id-webhook" 2>&1) && lines=$(grep -F "$1" <<<"$log") && grep -qF "$2" <<<"$lines"
+}
 
 starts_without_other_postgres() {
   local name
@@ -366,10 +369,11 @@ none_webhook_sends_nothing() {
     -v "$tmp/none:/run/secrets/alert-webhook-url:ro" -v "$PWD/alerts/alertmanager.yaml:/etc/alertmanager/alertmanager.yaml:ro" \
     -v "$PWD/charts/bot-platform/templates/pg-monitor/_alertmanager.sh.tpl:/start.sh:ro" \
     --entrypoint sh "$(image alertmanager)" /start.sh || return 1
-  local ok=0
+  local ok=0 routed log
   until_ok 120 docker exec "$id-webhook-none" wget -q -O /dev/null http://127.0.0.1:9093/-/ready || ok=1
-  docker exec "$id-webhook-none" amtool config routes test --config.file=/tmp/alertmanager.yaml severity=page | grep -qx none || ok=1
-  docker logs "$id-webhook-none" 2>&1 | grep -q 'none이라 알림을 보내지 않음' || ok=1
+  routed=$(docker exec "$id-webhook-none" amtool config routes test --config.file=/tmp/alertmanager.yaml severity=page) &&
+    grep -qx none <<<"$routed" || ok=1
+  log=$(docker logs "$id-webhook-none" 2>&1) && grep -q 'none이라 알림을 보내지 않음' <<<"$log" || ok=1
   docker rm -f "$id-webhook-none" >/dev/null 2>&1
   return "$ok"
 }

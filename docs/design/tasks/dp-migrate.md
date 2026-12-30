@@ -18,7 +18,7 @@
 | 서비스별 로그인 역할, 표·열 권한, `sslmode=verify-full` | #24. [역할과 비상 접속](../roles.md) |
 | Temporal과 Langfuse의 스키마. 각 제품의 도구가 적용 | #32, #13 |
 | 서비스 이미지와 차트, 서비스 저장소의 CI | 서비스 저장소. 아래 「서비스 저장소가 할 일」 |
-| 정의 차이에서 SQL 초안 만들기 | bot-loop/ontology#8 |
+| 정의 차이에서 SQL 초안 만들기 | ai-workkit/ontology#8 |
 | 데이터 채우기(backfill). 서비스 코드가 나눠서 함 | 서비스 저장소 |
 | 되돌리는 SQL. 잘못된 변경은 새 번호로 고치고 데이터는 ADR-0004의 시점 복구 | 없음 |
 
@@ -28,7 +28,7 @@
 
 ### 도구는 따로, SQL은 서비스 이미지에
 
-- 도구 이미지(`ghcr.io/bot-loop/migrate`)가 정적 실행 파일을 공유 볼륨에 복사하고, 서비스 이미지로 띄운 컨테이너가 그 파일을 실행해 자기 `/migrations`를 읽음
+- 도구 이미지(`ghcr.io/ai-workkit/migrate`)가 정적 실행 파일을 공유 볼륨에 복사하고, 서비스 이미지로 띄운 컨테이너가 그 파일을 실행해 자기 `/migrations`를 읽음
 - SQL과 서비스 코드의 다이제스트가 같으므로 서비스와 다른 버전의 SQL이 적용될 수 없음
 - 잠금 상한과 거부 규칙은 도구에 있어 서비스가 바꾸거나 옛 버전으로 우회하지 못함
 - 서비스 이미지에 셸과 `cp`가 없어도 됨. 서비스 이미지에서 SQL을 꺼내 오는 방식은 `cp`가 필요해 쓰지 않음
@@ -217,7 +217,7 @@ SELECT n.nspname || '.' || c.relname, coalesce(a.attname, ''),
 migrate:
   # 첫 발행 전이라 비어 있음. services가 있으면 렌더링이 실패함
   image:
-    repository: ghcr.io/bot-loop/migrate
+    repository: ghcr.io/ai-workkit/migrate
     tag: ""
   databases:
     runtime:
@@ -365,10 +365,10 @@ services:
 services:
   migrate-install:
     extends: {file: migrate/base.yaml, service: install}
-    image: ghcr.io/bot-loop/migrate:<태그>@sha256:<다이제스트>
+    image: ghcr.io/ai-workkit/migrate:<태그>@sha256:<다이제스트>
   migrate-bot-approval:
     extends: {file: migrate/base.yaml, service: up}
-    image: &bot-approval ghcr.io/bot-loop/bot-approval:<태그>@sha256:<다이제스트>
+    image: &bot-approval ghcr.io/ai-workkit/bot-approval:<태그>@sha256:<다이제스트>
     environment:
       MIGRATE_SERVICE: bot-approval
       MIGRATE_RELEASE: *bot-approval
@@ -439,7 +439,7 @@ ENTRYPOINT ["/bot-migrate"]
 ### 서비스 저장소가 할 일
 
 - 이미지에 `/migrations`를 넣음. 하위 차트의 값에 `image.repository`, `image.tag`를 둠
-- PR CI에서 빈 Postgres 18에 아래 순서로 실행. 도구는 `go install github.com/bot-loop/bot-deploy/tools/migrate@<커밋>`으로 받음(실행 파일 이름은 `migrate`)
+- PR CI에서 빈 Postgres 18에 아래 순서로 실행. 도구는 `go install github.com/ai-workkit/bot-deploy/tools/migrate@<커밋>`으로 받음(실행 파일 이름은 `migrate`)
 
 ```sh
 MIGRATE_RELEASE=previous migrate up -dir <마지막 배포 태그의 migrations>
@@ -622,7 +622,7 @@ go run ./tools/values-diff
 ## 다른 저장소에 남는 일
 
 - bot-approval `migrations/0004_drop_proposal_content.sql` 첫 줄에 `-- bot-migrate: contract after=0003`이 필요함. 지시문 없이 네 파일을 적용하면 `0004`에서 거부되고, 넣으면 처음 배포에서 네 파일이 모두 적용됨(시제품 확인). 아직 배포한 적이 없어 파일을 고쳐도 됨
-- bot-approval, bot-runtime, ontology: 「서비스 저장소가 할 일」. ontology의 버전 간 확인은 bot-loop/ontology#13
+- bot-approval, bot-runtime, ontology: 「서비스 저장소가 할 일」. ontology의 버전 간 확인은 ai-workkit/ontology#13
 - GHCR 패키지를 공개로 바꾸는 일: 조직 관리자
 
 ## 구현 확인
@@ -637,7 +637,7 @@ go run ./tools/values-diff
 클러스터와 레지스트리가 필요한 것
 
 - Argo CD의 `PreSync` 대응과 실패 뒤 재시도. 문서로만 확인하고 적용해 보지 못함
-- CNPG가 띄운 Postgres에 마이그레이션 Job이 붙는 것과 `runtime-pg-app` Secret의 키. kind 테스트의 Postgres는 Compose와 같은 시작 스크립트로 띄운 것이고 `Cluster` 정의와는 이름만 대조함. kind 스모크(#5)는 서비스를 켜지 않아 Job이 없음. 서비스를 더하는 bot-loop/bot-runtime#30에서 확인
+- CNPG가 띄운 Postgres에 마이그레이션 Job이 붙는 것과 `runtime-pg-app` Secret의 키. kind 테스트의 Postgres는 Compose와 같은 시작 스크립트로 띄운 것이고 `Cluster` 정의와는 이름만 대조함. kind 스모크(#5)는 서비스를 켜지 않아 Job이 없음. 서비스를 더하는 ai-workkit/bot-runtime#30에서 확인
 - 이미지 발행 워크플로. `main`에 병합된 뒤 처음 돎. [미확인] 이 조직에서 `GITHUB_TOKEN`의 `packages: write`만으로 새 GHCR 패키지가 만들어지는지
 
 운영에서 정할 것

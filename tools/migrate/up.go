@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgconn/ctxwatch"
 
-	"github.com/bot-loop/bot-deploy/sql/roles"
+	"github.com/ai-workkit/bot-deploy/sql/roles"
 )
 
 // 환경 변수나 SQL 파일로 바꾸지 못함. 이유는 계약 문서의 「잠금과 시간 상한」

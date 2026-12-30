@@ -11,7 +11,7 @@ services:
   # Postgres 이미지에 없는 실행 파일을 볼륨으로 넘김
   restore-check-files:
     <<: *common
-    image: ghcr.io/bot-loop/restore-check
+    image: ghcr.io/ai-workkit/restore-check
     # 볼륨에 쓰려면 root여야 함. 이미지에 passwd가 없어 번호로 적음
     user: "0:0"
     command: [install, /opt/restore-check]

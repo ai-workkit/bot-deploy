@@ -12,7 +12,7 @@ spec:
     namespace: argocd
   # 자동 동기화 없음. 첫 설치와 되돌림은 사람이 동기화
   sources:
-    - repoURL: https://github.com/bot-loop/bot-deploy.git
+    - repoURL: https://github.com/ai-workkit/bot-deploy.git
       targetRevision: main
       path: argocd/apps
       helm:

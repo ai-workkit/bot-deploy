@@ -1,4 +1,4 @@
-module github.com/bot-loop/bot-deploy/temporal-server
+module github.com/ai-workkit/bot-deploy/temporal-server
 
 go 1.27.5
 

@@ -1,4 +1,4 @@
-module github.com/bot-loop/bot-deploy
+module github.com/ai-workkit/bot-deploy
 
 go 1.27.0
 

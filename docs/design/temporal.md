@@ -10,7 +10,7 @@
 | 네임스페이스 | Job | Job | 일회성 서비스 `temporal-namespaces` |
 | `temporal-pg` | 3인스턴스, `max_connections` 300 | 1인스턴스, 300 | 1인스턴스, 100 |
 
-- 서버 이미지는 공식 이미지에 [주체별 권한 검사](#권한)를 넣은 `ghcr.io/bot-loop/temporal-server`, 스키마와 CLI는 `temporalio/admin-tools`. 다른 서버 이미지는 `templates/temporal/validate.yaml`이 렌더링에서 거부함. 시작할 때 스키마를 함께 만드는 개발용 `auto-setup` 이미지도 어느 자리에서나 거부함
+- 서버 이미지는 공식 이미지에 [주체별 권한 검사](#권한)를 넣은 `ghcr.io/ai-workkit/temporal-server`, 스키마와 CLI는 `temporalio/admin-tools`. 다른 서버 이미지는 `templates/temporal/validate.yaml`이 렌더링에서 거부함. 시작할 때 스키마를 함께 만드는 개발용 `auto-setup` 이미지도 어느 자리에서나 거부함
 - `numHistoryShards`는 512. 만든 뒤 바꿀 수 없어 `values.schema.json`이 다른 값을 거부함. 서버는 설정과 DB에 기록된 값이 다르면 DB의 값을 씀
 
 ## 노드 하나를 비울 때
@@ -26,14 +26,14 @@
 
 `tests/temporal.sh kind`가 PR마다 CI에서 잼. 워커 노드 하나를 `kubectl drain`으로 비우는 동안 쉬지 않는 워크플로 넷과 1초마다 새로 시작하는 짧은 워크플로를 돌리고 흐름마다 완료 사이의 가장 긴 공백을 잼. 공백이나 새 워크플로의 지연이 60초를 넘거나 끝나지 않은 실행이 하나라도 있으면 테스트가 실패함.
 
-2026-12-25의 [실행](https://github.com/bot-loop/bot-deploy/actions/runs/51713108612). 쉬지 않는 워크플로 칸은 넷 가운데 가장 긴 값.
+2026-12-25의 [실행](https://github.com/ai-workkit/bot-deploy/actions/runs/51713108612). 쉬지 않는 워크플로 칸은 넷 가운데 가장 긴 값.
 
 | 비운 노드 | 비우는 데 | 쉬지 않는 워크플로의 공백 | 새 워크플로의 완료 사이 공백 | 새 워크플로의 가장 긴 지연 | 다시 보낸 시작 요청 |
 |---|---|---|---|---|---|
 | `temporal-pg` 대기 서버가 있는 노드 | 4.0초 | 11.5초 | 4.0초 | 3.1초 | 0번 |
 | `temporal-pg` 주 서버가 있는 노드 | 23.8초 | 18.6초 | 17.9초 | 17.0초 | 3번 |
 
-- 시작한 새 워크플로 167건이 모두 끝남. 앞선 실행 둘([1](https://github.com/bot-loop/bot-deploy/actions/runs/51708365540), [2](https://github.com/bot-loop/bot-deploy/actions/runs/51710522570))의 가장 긴 공백은 대기 노드 13.3초와 5.7초, 주 노드 24.4초
+- 시작한 새 워크플로 167건이 모두 끝남. 앞선 실행 둘([1](https://github.com/ai-workkit/bot-deploy/actions/runs/51708365540), [2](https://github.com/ai-workkit/bot-deploy/actions/runs/51710522570))의 가장 긴 공백은 대기 노드 13.3초와 5.7초, 주 노드 24.4초
 - 주 서버가 있는 노드를 비우면 CNPG가 주 서버를 옮기는 동안 Temporal도 쓰지 못함. 진행하던 워크플로는 저절로 이어지지만 새 시작 요청은 SDK의 제한 시간 10초를 넘겨 `context deadline exceeded`로 실패할 수 있음. 위 두 번째 실행에서 7건이 실패함
   - 부르는 쪽은 정한 워크플로 ID와 `REJECT_DUPLICATE`로 다시 보내야 함. 앞 요청이 이미 시작했으면 같은 실행을 돌려받음. 시험 클라이언트가 이 방식임
 - 조건: GitHub Actions 러너의 kind, 쿠버네티스 1.37.0, 워커 3대, 사내 레플리카 수에 자원과 디스크만 줄임. 실제 부하와 사내 스토리지에서는 달라짐
@@ -181,7 +181,7 @@ Compose의 갱신 명령은 CA에 따라 다름
 
 ### 교체 측정
 
-`tests/temporal-mtls.sh`로 잼(2026-12-25, [CI 실행](https://github.com/bot-loop/bot-deploy/actions/runs/51764965799)). 1초마다 진행하는 워크플로 넷과 1초마다 새로 시작하는 워크플로를 돌리는 채로 internode, frontend, worker, 클라이언트 인증서를 모두 바꿈.
+`tests/temporal-mtls.sh`로 잼(2026-12-25, [CI 실행](https://github.com/ai-workkit/bot-deploy/actions/runs/51764965799)). 1초마다 진행하는 워크플로 넷과 1초마다 새로 시작하는 워크플로를 돌리는 채로 internode, frontend, worker, 클라이언트 인증서를 모두 바꿈.
 
 | 환경 | 잰 시간 | 가장 긴 공백 | 새 워크플로의 완료 사이 | 실패 | 서버 재시작 |
 |---|---|---|---|---|---|
@@ -198,7 +198,7 @@ Compose의 갱신 명령은 CA에 따라 다름
 - 공통 CA가 다른 곳에 같은 CN을 서명하면 그 주체의 권한을 얻음. 사내 CA를 쓸 때 [권한](#권한) 표의 CN은 이 플랫폼에만 발급하게 해야 함
 - internode 포트는 CA만 봄. `temporal-internode-tls`의 키나 전용 CA의 키를 읽은 쪽은 history와 matching에 직접 접속할 수 있음. CA 키는 쿠버네티스에서는 네임스페이스의 Secret `temporal-internode-ca`, Compose에서는 인증서 디렉터리의 `temporal-internode-ca.key`에 있음
 - cert-manager가 internode 전용 CA를 갱신한 뒤 180일 동안 서버를 한 번도 다시 띄우지 않으면 서비스 사이의 새 접속이 실패함. [재시작 경보](#internode-ca를-갱신한-뒤의-재시작-경보)는 알리기만 하고 다시 띄우는 것은 사람이 함
-- Codec Server는 frontend에 접속하지 않아 인증서를 만들지 않음([bot-runtime의 구현](https://github.com/bot-loop/bot-runtime/blob/main/cmd/codec-server/main.go) 확인). 접속이 생기면 `tls.certificates`에 더함
+- Codec Server는 frontend에 접속하지 않아 인증서를 만들지 않음([bot-runtime의 구현](https://github.com/ai-workkit/bot-runtime/blob/main/cmd/codec-server/main.go) 확인). 접속이 생기면 `tls.certificates`에 더함
 
 ## 권한
 
@@ -373,7 +373,7 @@ UI 이미지(2.61.0)는 환경 변수를 설정 파일 틀 `config/docker.yaml`�
 
 ### 큐와 봇 그룹
 
-- 봇이 쓰는 큐의 이름이 곧 봇 그룹 이름: `core`, `agent`, `domain-<팀>`, `external-<봇>`([bot-runtime의 규칙](https://github.com/bot-loop/bot-runtime/blob/main/docs/design/tasks/rt-queues.md#이름-규칙)). 이 큐의 기록 규칙에는 라벨 `bot_group`이 붙고 경보 문구와 대시보드가 이 이름을 씀. `dispatcher`, `record`와 Temporal 내부 큐는 `taskqueue`만 있음
+- 봇이 쓰는 큐의 이름이 곧 봇 그룹 이름: `core`, `agent`, `domain-<팀>`, `external-<봇>`([bot-runtime의 규칙](https://github.com/ai-workkit/bot-runtime/blob/main/docs/design/tasks/rt-queues.md#이름-규칙)). 이 큐의 기록 규칙에는 라벨 `bot_group`이 붙고 경보 문구와 대시보드가 이 이름을 씀. `dispatcher`, `record`와 Temporal 내부 큐는 `taskqueue`만 있음
 - 서버는 기본 설정에서 라벨 값의 `-`를 `_`로 바꿈. `domain-docs-team`이 `domain_docs_team`이 되므로 `metrics.prometheus.sanitizeOptions`로 `-`를 그대로 두게 함. 값은 `values.yaml`과 `compose/data.yaml`이 같음
 - 서버는 5분 동안 쓰지 않은 큐를 메모리에서 내리고 백로그 지표를 0으로 냄(서버 1.33.0 소스와 실행으로 확인). 워커가 없는 큐는 작업이 남아 있어도 0이 되므로 기록 규칙 `temporal:task_queue:unpolled_backlog`가 마지막 값을 워커가 다시 물을 때까지 이어 감
   - 내려간 파티션의 작업은 빠지므로 경보의 건수는 「이상」으로 읽음
@@ -422,7 +422,7 @@ bot-runtime의 워커는 아직 지표를 내지 않아 SDK 패널은 비어 있
 
 ### 발화 기록
 
-`tests/temporal-monitor.sh live`가 PR마다 CI의 Compose에서 경보를 울림. 2026-12-25의 [실행](https://github.com/bot-loop/bot-deploy/actions/runs/51730398718)
+`tests/temporal-monitor.sh live`가 PR마다 CI의 Compose에서 경보를 울림. 2026-12-25의 [실행](https://github.com/ai-workkit/bot-deploy/actions/runs/51730398718)
 
 | 경보 | 한 일 | 결과 |
 |---|---|---|

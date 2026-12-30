@@ -151,7 +151,8 @@ ENV
 }
 make_bucket() {
   docker exec "$id-s3" sh -c 'echo "s3.bucket.create --name pg-backup" | weed shell >/dev/null 2>&1
-    echo s3.bucket.list | weed shell 2>/dev/null | grep -q pg-backup'
+    buckets=$(echo s3.bucket.list | weed shell 2>/dev/null) || exit 1
+    case $buckets in *pg-backup*) ;; *) exit 1 ;; esac'
 }
 # pair_env <서버> <상대> <상대가 접속해 오는 대역>
 pair_env() {

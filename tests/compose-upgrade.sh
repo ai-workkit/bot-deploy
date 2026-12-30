@@ -391,7 +391,11 @@ temporal() {
     temporal "$@" --address bot-platform-temporal-frontend:7233 --tls-server-name temporal-frontend \
     --tls-ca-path /tls/ca.crt --tls-cert-path /tls/tls.crt --tls-key-path /tls/tls.key
 }
-workflow_runs() { temporal workflow describe -n bot-runtime -w rehearsal -o json | yq -p=json -oy '.workflowExecutionInfo.status' | grep -qx WORKFLOW_EXECUTION_STATUS_RUNNING; }
+workflow_runs() {
+  local status
+  status=$(temporal workflow describe -n bot-runtime -w rehearsal -o json | yq -p=json -oy '.workflowExecutionInfo.status') &&
+    grep -qx WORKFLOW_EXECUTION_STATUS_RUNNING <<<"$status"
+}
 visibility_version() { pg c temporal-pg 'SELECT curr_version FROM schema_version' temporal_visibility; }
 
 temporal_refuses_skipped_minor() {
