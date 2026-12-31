@@ -69,6 +69,27 @@ jobs:
       - run: shellcheck tests/compose-pg.sh
       - run: tests/compose-pg.sh
 
+  compose-pg-full:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: 비공개일 수 있는 서버 이미지를 받을 로그인
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - run: tests/compose-pg.sh full
+      - name: 실패한 기동의 로그
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compose-pg-full
+          path: out/compose-pg-full
+          if-no-files-found: ignore
+
   compose-upgrade:
     runs-on: ubuntu-24.04
     timeout-minutes: 50
