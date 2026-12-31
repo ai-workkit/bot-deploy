@@ -412,6 +412,7 @@ A는 CNPG `Pooler`(`charts/bot-platform/templates/pooler/`), B와 C는 같은 �
 | 백업 플러그인 중단(A) | 같음 | 호출 | `PostgresBackupPluginDown` |
 | 동기 대기 없음(A) | 5분 | 호출 | `PostgresSyncStandbyMissing` |
 | 동기 대기 없음(C 2대) | 1분. 대기가 하나라 쓰기가 바로 멈춤 | 호출 | `PostgresOnlySyncStandbyMissing` |
+| 격리된 대기(A) | 5분. 스스로 돌아오지 않음 | 티켓 | `PostgresReplicaDiverged`([이유](#장애-조치-뒤-격리되는-대기)) |
 | WAL 아카이브 나이 | 5분 초과 | 호출 | `PostgresWalArchiveStale` |
 | WAL 아카이브 성공 없음 | 5분. 이때 나이 지표는 `-1`이라 위 규칙에 걸리지 않음 | 호출 | `PostgresWalArchiveNeverSucceeded` |
 | 디스크 사용률 | 80%를 5분 넘게 / 90%를 1분 넘게 | 티켓 / 호출 | `PostgresDiskUsageHigh` / `PostgresDiskUsageCritical` |
@@ -428,7 +429,7 @@ A는 CNPG `Pooler`(`charts/bot-platform/templates/pooler/`), B와 C는 같은 �
 
 - 호출 등급의 경보마다 [런북](../runbooks/postgres/README.md#호출-경보)에 절차가 하나씩 있다. 호출 경보를 더하거나 이름을 바꾸면 런북도 같이 고친다. `tests/runbooks.sh`가 대조한다
 - 임계값은 시작값이다. 첫 달 운영 기록으로 고친다
-- 규칙은 `alerts/postgres.yaml`, `alerts/capacity.yaml`(증가 추세), `alerts/cnpg.yaml`(운영자와 플러그인, A만), 테스트는 `alerts/tests/`. 경보마다 울리는 경우와 울리지 않는 경우를 임계값의 양쪽에서 본다
+- 규칙은 `alerts/postgres.yaml`, `alerts/capacity.yaml`(증가 추세), `alerts/cnpg.yaml`(운영자와 플러그인의 중단, 격리된 대기. A만), 테스트는 `alerts/tests/`. 경보마다 울리는 경우와 울리지 않는 경우를 임계값의 양쪽에서 본다
 - 차트는 자기 폴더 밖의 파일을 읽지 못해 `charts/bot-platform/alerts/`에 `alerts/`의 파일을 가리키는 심볼릭 링크를 둔다. Helm은 렌더링할 때 링크를 따라갔다고 INFO 줄을 남긴다
 
 ### 수집
@@ -439,6 +440,7 @@ A는 CNPG `Pooler`(`charts/bot-platform/templates/pooler/`), B와 C는 같은 �
 | 운영자와 백업 플러그인 | 파드의 8080에서 `up`만 남김 | 해당 구성요소 없음 |
 | 볼륨 사용률 | kubelet의 `kubelet_volume_stats_*` | `node-exporter`. 데이터, WAL, 백업 볼륨을 읽기 전용으로 붙임 |
 | 기본 백업 시각 | Barman 플러그인 | 백업 컨테이너가 쓴 파일을 `node-exporter`가 읽음 |
+| 격리된 대기 수 | `cnpg_collector_replicas_diverged`. 떠 있는 인스턴스마다 `Cluster`의 상태를 읽어 냄 | 해당 없음 |
 | 동기 대기 수 | `cnpg_collector_sync_replicas` | 위와 같음. postgres_exporter의 `pg_stat_replication_*`에는 `sync_state`가 없음 |
 | Temporal의 인증서 만료([만료 경보](temporal.md#만료-경보)) | 서버 파드의 9090, cert-manager의 9402 | `temporal`의 9090 |
 | 저장과 평가 | Prometheus 하나. 15초마다 수집, 30일이나 8GB까지 보관 | 같음 |

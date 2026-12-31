@@ -664,6 +664,14 @@ run_runbook() {
 diverged() { k get cluster "$pg" -o json | name=$1 yq -p=json -e '.status.divergedInstances[strenv(name)].parked' >/dev/null 2>&1; }
 fenced() { k get cluster "$pg" -o yaml | name=$1 yq -e '.metadata.annotations["cnpg.io/fencedInstances"] | contains(strenv(name))' >/dev/null 2>&1; }
 
+# collector <파드> <지표>: exporter가 내는 cnpg_collector_<지표>의 값
+collector() {
+  k exec "$1" -c postgres -- bash -c \
+    'exec 3<>/dev/tcp/127.0.0.1/9187 && printf "GET /metrics HTTP/1.0\r\n\r\n" >&3 && cat <&3' 2>/dev/null |
+    awk -v m="cnpg_collector_$2" '$1 == m {print $2}'
+}
+collector_is() { [ "$(collector "$1" "$2")" = "$3" ]; }
+
 # 운영자는 pg_wal의 파일 이름과 이력 파일로 갈라진 대기를 가려냄. Postgres가 읽지 않는 먼 번호의 이력을 두면
 # 데이터는 멀쩡한데 격리됨. 장애 조치 뒤에 가끔 생기는 것과 같은 상태
 diverged_replica_runbook_rebuilds_it() {
@@ -680,11 +688,15 @@ diverged_replica_runbook_rebuilds_it() {
   wait_until 60 "대기 하나가 격리된 채 쓰기" confirmed_after "$at" || return 1
   k annotate cluster "$pg" cnpg.io/fencedInstances- >/dev/null || return 1
   wait_until 120 "주석을 지워도 다시 격리" fenced "$standby" || return 1
+  # PostgresReplicaDiverged(alerts/cnpg.yaml)가 읽는 값
+  wait_until 60 "주 서버의 격리된 대기 수 1" collector_is "$primary" replicas_diverged 1 || return 1
+  wait_until 60 "${standby}의 정지 표시" collector_is "$standby" fencing_on 1 || return 1
 
   run_runbook docs/runbooks/postgres/diverged-replica.md "3. 대기를 새로 만들기" "4. 돌아왔는지" || return 1
   [ "$(k get pvc "$standby" -o jsonpath='{.metadata.uid}')" != "$volume" ] || { echo "볼륨이 그대로임"; return 1; }
   if fenced "$standby"; then echo "격리가 풀리지 않음"; return 1; fi
   wait_until 60 "3인스턴스 정상" healthy || return 1
+  wait_until 60 "주 서버의 격리된 대기 수 0" collector_is "$primary" replicas_diverged 0 || return 1
   [ "$(status currentPrimary)" = "$primary" ] || { echo "되돌리는 동안 주 서버가 바뀜"; return 1; }
   echo "측정 격리된 대기 되돌리기: 격리 뒤 $((($(now_ms) - at) / 1000))초"
   verify_commits "$primary"

@@ -1,5 +1,5 @@
 # promtool test rules alerts/tests/cnpg_test.yaml
-# 경계: for 5m이라 지표가 없어진 뒤 5분에 울림
+# 경계: 모두 for 5m이라 조건이 된 지 5분에 울림
 rule_files: [../cnpg.yaml]
 evaluation_interval: 30s
 
@@ -104,3 +104,37 @@ tests:
     alert_rule_test:
       - {eval_time: 15m, alertname: PostgresOperatorDown, exp_alerts: []}
       - {eval_time: 15m, alertname: PostgresBackupPluginDown, exp_alerts: []}
+  - name: "주 서버와 남은 대기가 격리를 5분 동안 알리면 한 번 울리고, 되돌리면 풀림"
+    interval: 30s
+    input_series:
+      - {series: 'cnpg_collector_replicas_diverged{cluster="runtime-pg",instance="runtime-pg-1"}', values: '0x3 1x20 0x20'}
+      - {series: 'cnpg_collector_fencing_on{cluster="runtime-pg",instance="runtime-pg-1"}', values: '0x44'}
+      - {series: 'cnpg_collector_replicas_diverged{cluster="runtime-pg",instance="runtime-pg-2"}', values: '0x4 1x20 0x19'}
+      - {series: 'cnpg_collector_fencing_on{cluster="runtime-pg",instance="runtime-pg-2"}', values: '0x44'}
+      - {series: 'cnpg_collector_replicas_diverged{cluster="temporal-pg",instance="temporal-pg-1"}', values: '0x44'}
+      - {series: 'cnpg_collector_fencing_on{cluster="temporal-pg",instance="temporal-pg-1"}', values: '0x44'}
+    alert_rule_test:
+      - {eval_time: 6m30s, alertname: PostgresReplicaDiverged, exp_alerts: []}
+      - eval_time: 7m
+        alertname: PostgresReplicaDiverged
+        exp_alerts:
+          - exp_labels: {severity: ticket, cluster: runtime-pg}
+            exp_annotations: {summary: "runtime-pg: 격리된 대기 1개. 볼륨을 새로 만들어야 돌아오고, 그동안 인스턴스를 더 잃으면 쓰기가 멈출 수 있음"}
+      - {eval_time: 14m, alertname: PostgresReplicaDiverged, exp_alerts: []}
+  - name: "장애 조치 도중 잠깐 보였다가 5분 안에 사라지면 울리지 않음"
+    interval: 30s
+    input_series:
+      - {series: 'cnpg_collector_replicas_diverged{cluster="runtime-pg",instance="runtime-pg-1"}', values: '0x3 1x8 0x20'}
+      - {series: 'cnpg_collector_fencing_on{cluster="runtime-pg",instance="runtime-pg-1"}', values: '0x32'}
+    alert_rule_test:
+      - {eval_time: 6m, alertname: PostgresReplicaDiverged, exp_alerts: []}
+      - {eval_time: 12m, alertname: PostgresReplicaDiverged, exp_alerts: []}
+  - name: "세워 둔 인스턴스는 세우기 전의 값을 계속 냄. 그 값만으로는 울리지 않음"
+    interval: 30s
+    input_series:
+      - {series: 'cnpg_collector_replicas_diverged{cluster="runtime-pg",instance="runtime-pg-1"}', values: '0x30'}
+      - {series: 'cnpg_collector_fencing_on{cluster="runtime-pg",instance="runtime-pg-1"}', values: '0x30'}
+      - {series: 'cnpg_collector_replicas_diverged{cluster="runtime-pg",instance="runtime-pg-3"}', values: '1x30'}
+      - {series: 'cnpg_collector_fencing_on{cluster="runtime-pg",instance="runtime-pg-3"}', values: '1x30'}
+    alert_rule_test:
+      - {eval_time: 14m, alertname: PostgresReplicaDiverged, exp_alerts: []}

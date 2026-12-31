@@ -2,7 +2,7 @@
 
 A만 해당. 명령의 `k`, `primary`, `sql`은 [명령 준비](README.md#명령-준비).
 
-- 증상: `ReplicaDiverged` 이벤트, 대기 하나가 `1/2`, `kubectl get cluster`의 `READY`가 하나 모자람. 경보는 없음
+- 증상: `PostgresReplicaDiverged`(티켓, 격리 5분 뒤), `ReplicaDiverged` 이벤트, 대기 하나가 `1/2`, `kubectl get cluster`의 `READY`가 하나 모자람
 - CNPG가 「주 서버와 타임라인이 갈라졌다」고 본 대기를 세워 둔 것. 스스로 돌아오지 않고, 볼륨을 새로 만들어야 풀림
 - 영향: 다른 대기가 살아 있으면 쓰기는 됨. 그동안 주 서버나 남은 대기를 잃으면 쓰기가 멈추고 자동 승격이 되지 않을 수 있음([이유](../../design/postgres.md#cloudnativepg-클러스터-값)). 노드 점검과 업그레이드를 미룸
 - 주석 `cnpg.io/fencedInstances`를 지워도 운영자가 다시 세움
@@ -60,7 +60,7 @@ done
 sql 'SELECT application_name, state, sync_state FROM pg_stat_replication'
 ```
 
-- 대기 둘이 모두 `streaming`, `quorum`이면 끝
+- 대기 둘이 모두 `streaming`, `quorum`이면 끝. 경보도 풀림
 
 ## 테스트
 
