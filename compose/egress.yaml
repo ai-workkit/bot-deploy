@@ -1,6 +1,7 @@
 # 소유: #10. 구성요소마다 프록시 하나. 허용 목록과 이유는 egress-allow.yaml, 설명은 docs/design/egress.md
+# EGRESS_EXTRA_*는 저장소에 적지 않는 회사 호스트. 없으면 none
 x-egress-proxy: &egress-proxy
-  labels: {bot-platform.config: "01bf9ccfe06e"}
+  labels: {bot-platform.config: "0bd623e1971a"}
   image: docker.io/envoyproxy/envoy:v1.40.2@sha256:8de97e654644827d62afdbf7e1d3dc9fee01a8690d410dd1c63a30dc6b6cecbb
   user: "101:101"
   entrypoint: [sh, /etc/egress-proxy/egress-proxy.sh]
@@ -22,7 +23,7 @@ services:
   egress-gateway:
     <<: *egress-proxy
     environment:
-      EGRESS_ALLOW: slack.com,wss.slack.com,wss-primary.slack.com,wss-backup.slack.com,wss-mobile.slack.com
+      EGRESS_ALLOW: "slack.com,wss.slack.com,wss-primary.slack.com,wss-backup.slack.com,wss-mobile.slack.com,${EGRESS_EXTRA_GATEWAY:?}"
       EGRESS_PROXY_URL: "${EGRESS_PROXY_URL:?}"
       EGRESS_NO_PROXY: "${EGRESS_NO_PROXY:?}"
     networks: [egress, egress-gateway]
@@ -30,7 +31,7 @@ services:
   egress-worker:
     <<: *egress-proxy
     environment:
-      EGRESS_ALLOW: api.anthropic.com
+      EGRESS_ALLOW: "api.anthropic.com,${EGRESS_EXTRA_WORKER:?}"
       EGRESS_PROXY_URL: "${EGRESS_PROXY_URL:?}"
       EGRESS_NO_PROXY: "${EGRESS_NO_PROXY:?}"
     networks: [egress, egress-worker]
@@ -38,7 +39,7 @@ services:
   egress-outbox:
     <<: *egress-proxy
     environment:
-      EGRESS_ALLOW: slack.com,api.github.com,hooks.slack.com
+      EGRESS_ALLOW: "slack.com,api.github.com,hooks.slack.com,${EGRESS_EXTRA_OUTBOX:?}"
       EGRESS_PROXY_URL: "${EGRESS_PROXY_URL:?}"
       EGRESS_NO_PROXY: "${EGRESS_NO_PROXY:?}"
     networks: [egress, egress-outbox]
@@ -46,7 +47,7 @@ services:
   egress-guard:
     <<: *egress-proxy
     environment:
-      EGRESS_ALLOW: api.github.com
+      EGRESS_ALLOW: "api.github.com,${EGRESS_EXTRA_GUARD:?}"
       EGRESS_PROXY_URL: "${EGRESS_PROXY_URL:?}"
       EGRESS_NO_PROXY: "${EGRESS_NO_PROXY:?}"
     networks: [egress, egress-guard]
@@ -54,7 +55,7 @@ services:
   egress-obs:
     <<: *egress-proxy
     environment:
-      EGRESS_ALLOW: hooks.slack.com
+      EGRESS_ALLOW: "hooks.slack.com,${EGRESS_EXTRA_OBS:?}"
       EGRESS_PROXY_URL: "${EGRESS_PROXY_URL:?}"
       EGRESS_NO_PROXY: "${EGRESS_NO_PROXY:?}"
     networks: [egress, egress-obs]
