@@ -30,6 +30,11 @@ die() {
   echo "FAIL $*"
   k get pods -o wide
   k get events --field-selector type=Warning | tail -40
+  # 재시작 없이 준비되지 않은 파드는 지금 로그에만 이유가 있음
+  k get pods --no-headers | awk '$3 != "Completed" { split($2, n, "/"); if (n[1] != n[2]) print $1 }' | while read -r pod; do
+    echo "--- $pod 지금 로그"
+    k logs "$pod" --all-containers --tail=40
+  done
   k get pods --no-headers | awk '$4 > 0 { print $1 }' | while read -r pod; do
     echo "--- $pod"
     k logs "$pod" --all-containers --previous --tail=20

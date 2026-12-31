@@ -44,11 +44,12 @@ if (!Number.isInteger(config.retentionDays) || config.retentionDays < 1) {
 const log = (message) => console.log(`${new Date().toISOString()} ${message}`);
 
 async function request(url, options = {}) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(60_000), ...options });
-  const text = await res.text();
-  if (!res.ok) {
-    throw new Error(`${options.method ?? "GET"} ${new URL(url).pathname}: HTTP ${res.status} ${text.slice(0, 300)}`);
-  }
+  const what = `${options.method ?? "GET"} ${new URL(url).pathname}`;
+  // 연결 오류의 메시지는 늘 fetch failed라 이유는 cause에서 읽음
+  const failed = (error) => { throw new Error(`${what}: ${error.cause?.code ?? error.name}`); };
+  const res = await fetch(url, { signal: AbortSignal.timeout(60_000), ...options }).catch(failed);
+  const text = await res.text().catch(failed);
+  if (!res.ok) throw new Error(`${what}: HTTP ${res.status} ${text.slice(0, 300)}`);
   return text;
 }
 
@@ -120,6 +121,7 @@ const TTL_COLUMNS = {
 };
 
 async function retention() {
+  await until(config.readySeconds, "ClickHouse가 답하지 않음", () => clickhouse("SELECT 1"));
   const engines = async () => new Map((await clickhouse(
     "SELECT name, engine_full FROM system.tables WHERE database = currentDatabase() FORMAT JSONEachRow",
   )).map((line) => JSON.parse(line)).map((row) => [row.name, row.engine_full]));
@@ -313,10 +315,13 @@ async function masking() {
   const spans = canarySpans();
   const markers = spans.map(({ marker }) => marker);
   const sent = Date.now();
-  await request(`${config.collector}/v1/traces`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(canaryTrace(traceId, spans)),
+  const body = JSON.stringify(canaryTrace(traceId, spans));
+  // 설치 직후에는 큐 볼륨을 기다리는 Collector가 Langfuse보다 늦게 뜸. 다시 하는 것은 보내기뿐이고 저장된 내용의 확인은 한 번
+  await until(config.readySeconds, "Collector가 확인용 trace를 받지 않음", async () => {
+    await request(`${config.collector}/v1/traces`, {
+      method: "POST", headers: { "content-type": "application/json" }, body,
+    });
+    return true;
   });
   const check = (place, text) => {
     const leaked = spans.flatMap(({ withEvent, fake, named }) => {

@@ -565,6 +565,9 @@ class Fake:
         self.ready = True
         self.webhook_status = 200
         self.trace = None
+        # 앞에서 거절할 요청 수. 그동안 연결을 답 없이 끊음
+        self.refused = {"/v1/traces": 0, "/": 0}
+        self.sends = 0
         self.widgets, self.dashboards = {}, {}
         self.alerts, self.alters, self.deleted, self.auth = [], [], [], set()
         fake = self
@@ -575,6 +578,11 @@ class Fake:
 
             def handle_any(self):
                 body = self.rfile.read(int(self.headers.get("content-length") or 0)).decode()
+                path = urllib.parse.urlsplit(self.path).path
+                if fake.refused.get(path, 0) > 0:
+                    fake.refused[path] -= 1
+                    self.close_connection = True
+                    return
                 status, text = fake.answer(self.command, urllib.parse.urlsplit(self.path), body, self.headers)
                 data = text.encode()
                 self.send_response(status)
@@ -598,6 +606,7 @@ class Fake:
         if path.startswith("/langfuse-events"):
             return self.bucket(url, headers)
         if path == "/v1/traces":
+            self.sends += 1
             self.trace = body
             return 200, "{}"
         if path == "/api/public/ready":
@@ -702,6 +711,28 @@ def daily_passes_and_is_idempotent():
     check(placed and sorted(placed) == sorted(fake.widgets), f"대시보드에 없는 위젯: {placed}")
 
 
+def daily_waits_for_late_dependencies():
+    """설치 직후 늦게 뜨는 Collector와 ClickHouse를 기다려 한 번에 통과하고 알리지 않는지"""
+    for path in ("/v1/traces", "/"):
+        fake = Fake()
+        fake.refused[path] = 3
+        code, out = fake.daily(READY_TIMEOUT_SECONDS="20")
+        check(code == 0 and not fake.alerts, f"{path}: 종료 코드 {code}, 알림 {fake.alerts}\n{out}")
+        check(fake.refused[path] == 0, f"{path}: 거절한 적이 없음")
+
+
+def daily_names_the_dependency_that_never_comes():
+    """끝내 뜨지 않으면 무엇이 왜 안 되는지 한 번만 알리고, 나머지 확인은 그대로 하는지"""
+    for path, name, others in (("/v1/traces", "개인정보 가림: 2초 안에 Collector가 확인용 trace를 받지 않음 (POST /v1/traces: ", 3),
+                               ("/", "보관 기간: 2초 안에 ClickHouse가 답하지 않음 (POST /: ", 2)):
+        fake = Fake()
+        fake.refused[path] = 10**6
+        code, out = fake.daily()
+        check(code == 1 and len(fake.alerts) == 1 and name in fake.alerts[0], f"알림: {fake.alerts}\n{out}")
+        check("fetch failed" not in out, f"연결 오류의 이유가 없음\n{out}")
+        check(out.count(" ok ") == others, f"나머지 확인을 건너뜀\n{out}")
+
+
 def fails_with_alert(wanted, **broken):
     fake = Fake()
     for name, value in broken.items():
@@ -715,6 +746,7 @@ def fails_with_alert(wanted, **broken):
 def daily_alerts_on_unmasked_data():
     fake, out = fails_with_alert("가려지지 않은 개인정보가 events_full에 저장됨: phone,", mask=False)
     check("; 이벤트 없는 span: phone," in fake.alerts[0], fake.alerts[0])
+    check(fake.sends == 1, f"샌 것을 보고도 {fake.sends}번 보냄")
     sent = re.findall(r"010-00\d0-\d{4}", fake.trace)
     check(len(set(sent)) == 2 and not any(s in fake.alerts[0] + out for s in sent), "알림이나 출력에 개인정보가 있음")
 
@@ -953,7 +985,8 @@ TESTS = [
     redaction_masks_sensitive_names, redaction_patterns_keep_ordinary_values, langfuse_images_are_patched, template_rejects_old_langfuse,
     compose_env_matches_helm, worker_waits_for_clickhouse, migration_is_not_killed_by_liveness,
     progress_deadline_outlasts_migration, template_rejects_short_progress_deadline, login_is_sso_only, retention_is_same_everywhere, template_rejects_bad_retention,
-    daily_passes_and_is_idempotent, daily_alerts_on_unmasked_data, daily_alerts_on_unmasked_names, daily_alerts_on_unmasked_private_key,
+    daily_passes_and_is_idempotent, daily_waits_for_late_dependencies, daily_names_the_dependency_that_never_comes,
+    daily_alerts_on_unmasked_data, daily_alerts_on_unmasked_names, daily_alerts_on_unmasked_private_key,
     daily_alerts_on_unmasked_places, daily_alerts_on_spans_without_events,
     daily_is_ready_only_after_passing, daily_alerts_when_trace_does_not_arrive,
     daily_alerts_when_content_is_dropped, daily_alerts_on_stored_llm_key, daily_alerts_when_retention_is_not_applied,

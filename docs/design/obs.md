@@ -91,6 +91,8 @@ Langfuse는 받은 trace를 통째로 버킷 `langfuse-events`에도 올리므�
 
 - CronJob 대신 계속 떠 있는 파드 하나. 설치 직후에 바로 돌고, 통과해야 준비 상태가 되고, Compose와 스크립트와 주기가 같음
 - 25시간 안에 통과한 적이 없으면 준비 상태에서 빠짐
+- 의존하는 것이 아직 뜨지 않았으면 15분까지 기다림(`READY_TIMEOUT_SECONDS`). Langfuse는 시작할 때, ClickHouse는 보관 기간 앞에서, Collector는 확인용 trace를 보낼 때. 넘기면 그 확인만 실패로 한 번 알리고 나머지는 이어서 함. 그래서 이미 돌던 Collector가 멈춘 것은 15분 늦게 알림
+- 다시 하는 것은 보내기까지. 저장된 trace에 원래 값이 있으면 다시 보지 않고 바로 알림
 - 실패하면 `OBS_ALERT_WEBHOOK_URL`로 `{"text": "..."}`를 POST. 알림에는 개인정보나 키의 종류, 속성 이름, trace ID만 적음. 값이 `none`이면 로그에만 남음
 - 알림은 프록시 `egress-obs`로만 나감. 웹훅 주소는 `https://`이고 호스트가 `egress-allow.yaml`의 `obs`에 있어야 함. 기본은 `hooks.slack.com`. 다른 호스트면 프록시가 거부하고 로그에 `알림 전송 실패`가 남음. 쿠버네티스는 `values-company.private.yaml`의 `egress.allow.obs`로 바꿈. Compose는 `EGRESS_EXTRA_OBS`로 더함
 - 수신 원본을 읽으려고 `langfuse-s3`의 키를 씀. Langfuse와 같은 키라 쓰기도 되지만 스크립트는 읽기만 함
