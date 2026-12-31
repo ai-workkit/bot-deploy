@@ -97,7 +97,7 @@
 | `clickhouse-operator.manager.image` | `ghcr.io/clickhouse/clickhouse-operator` | `v0.0.9` | `sha256:4328397866ca951e114fc12c2840024315158bf08df4c52f1edb2936bf2fae0b` |
 | `postgres.image` | `ghcr.io/cloudnative-pg/postgresql` | `18.7-202612210809-standard-trixie` | `sha256:098d55e73d851849dc7eb0cc4d7f2c93c33c57696bcccccedbde746641e21b54` |
 | `postgres.pooler.image` | `ghcr.io/cloudnative-pg/pgbouncer` | `1.26.2-202612211230-trixie` | `sha256:8de393efefa500815547af9008474a8af5ae7b1d50ef2197a027443c345d7b28` |
-| `temporal.server.image` | `ghcr.io/ai-workkit/temporal-server` | `1.33.0-5792091219df` | `sha256:15ae063fa9dc8e9a1cd1d94674c1368be0b4776cafdf68c375178d909f84c604` |
+| `temporal.server.image` | `ghcr.io/ai-workkit/temporal-server` | `1.33.0-494ff39c5c69` | `sha256:44a9d2ed4f97bfdf7d0ae3198578b30297a7d7cd2a5ed41e7771734e3ef8808a` |
 | `temporal.admintools.image` | `docker.io/temporalio/admin-tools` | `1.33.0` | `sha256:6a92ffde3fd4d949204e3216b0c749bcc536b2902ec808ea665059762fcca27f` |
 | `temporal.web.image` | `docker.io/temporalio/ui` | `2.61.0` | `sha256:182cf87609221e4629beb63e81642c04933b4527681f2ac0a669188e4cd2901a` |
 | `otel-collector.image` | `docker.io/otel/opentelemetry-collector-contrib` | `0.167.0` | `sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0` |
@@ -230,8 +230,8 @@ prerequisites:
 images:
   - name: server              # 저장소 경로의 마지막 마디. 직접 빌드하는 서버는 예외
     repository: ghcr.io/ai-workkit/temporal-server
-    tag: "1.33.0-5792091219df" # 다이제스트를 뺀 태그
-    digest: sha256:15ae063fa9dc8e9a1cd1d94674c1368be0b4776cafdf68c375178d909f84c604
+    tag: "1.33.0-494ff39c5c69" # 다이제스트를 뺀 태그
+    digest: sha256:44a9d2ed4f97bfdf7d0ae3198578b30297a7d7cd2a5ed41e7771734e3ef8808a
 ```
 
 - 예시는 항목 하나씩만 적음. 파일에는 하위 차트 7개, 이미지 17개, cert-manager 이미지 5개가 모두 들어감

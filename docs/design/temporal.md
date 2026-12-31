@@ -290,7 +290,7 @@ Compose의 갱신 명령은 CA에 따라 다름
 
 #### dispatcher
 
-- 실행: `StartWorkflowExecution`, `RequestCancelWorkflowExecution`, `ListWorkflowExecutions`, `GetWorkflowExecutionHistory`
+- 실행: `StartWorkflowExecution`, `RequestCancelWorkflowExecution`, `ListWorkflowExecutions`, `GetWorkflowExecutionHistory`, `DescribeWorkflowExecution`
 - 스케줄: `CreateSchedule`, `DescribeSchedule`, `UpdateSchedule`, `ListSchedules`, `DeleteSchedule`
 - 큐 `dispatcher`의 활동 워커: `DescribeNamespace`, `PollActivityTaskQueue`, `RecordActivityTaskHeartbeat`, `RespondActivityTaskCompleted`, `RespondActivityTaskFailed`, `RespondActivityTaskCanceled`, `RecordWorkerHeartbeat`, `ShutdownWorker`
 
@@ -348,7 +348,7 @@ frontend의 API 전부. 이 역할만 부를 수 있는 API의 이름은 `tempor
 | 보는 것 | 자리 | 거부하는 역할 | 이유 |
 |---|---|---|---|
 | 큐 이름. sticky 큐의 `normal_name`도 봄 | 폴링, 워커 종료와 하트비트, 실행 시작(완료 콜백 포함), 스케줄 생성과 변경, 워크플로 작업 완료의 활동·자식·이어하기 명령과 sticky 속성, 조회 작업의 토큰 | `system`이 아닌 모두 | `internal_task_queue` |
-| 대상 워크플로 ID | 실행 시작과 취소, 기록 조회, `ResetStickyTaskQueue`, 스케줄이 시작할 실행, 워크플로 작업 완료의 신호·취소·자식 시작 명령, 작업 토큰 | `dispatcher`, `worker` | `internal_workflow` |
+| 대상 워크플로 ID | 실행 시작과 취소, 기록과 상태 조회, `ResetStickyTaskQueue`, 스케줄이 시작할 실행, 워크플로 작업 완료의 신호·취소·자식 시작 명령, 작업 토큰 | `dispatcher`, `worker` | `internal_workflow` |
 
 - 작업 토큰은 서명이 없어 부르는 쪽이 만들 수 있음. 안에 적힌 워크플로 ID를 봄
 - 기록 조회를 막는 이유는 시스템 워커의 sticky 큐 이름. 서버는 그 이름만 맞으면 `normal_name`이 달라도 스케줄의 작업을 줌

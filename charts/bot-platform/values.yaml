@@ -347,7 +347,7 @@ temporal:
   server:
     image:
       repository: ghcr.io/ai-workkit/temporal-server
-      tag: "1.33.0-5792091219df@sha256:15ae063fa9dc8e9a1cd1d94674c1368be0b4776cafdf68c375178d909f84c604"
+      tag: "1.33.0-494ff39c5c69@sha256:44a9d2ed4f97bfdf7d0ae3198578b30297a7d7cd2a5ed41e7771734e3ef8808a"
     config:
       persistence:
         # 만든 뒤 바꿀 수 없음(ADR-0005)

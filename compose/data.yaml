@@ -49,7 +49,7 @@ services:
   temporal:
     <<: *common
     labels: {bot-platform.config: "89987bf94c05"}
-    image: ghcr.io/ai-workkit/temporal-server:1.33.0-5792091219df@sha256:15ae063fa9dc8e9a1cd1d94674c1368be0b4776cafdf68c375178d909f84c604
+    image: ghcr.io/ai-workkit/temporal-server:1.33.0-494ff39c5c69@sha256:44a9d2ed4f97bfdf7d0ae3198578b30297a7d7cd2a5ed41e7771734e3ef8808a
     environment:
       POD_IP: ""
       SERVICES: history,matching,frontend,worker
