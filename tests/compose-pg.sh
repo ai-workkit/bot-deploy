@@ -228,8 +228,10 @@ server_reaps_orphans_and_stops_cleanly() {
   : >"$work/c.env"
   return "$rc"
 }
+# stop_logs <앞서 있던 줄 수>
+stop_logs() { logs c runtime-pg | tail -n "+$(($1 + 1))"; }
 orphan_and_stop() {
-  local cid session
+  local cid session before
   start c allow runtime-pg || return 1
   cid=$(dc c ps -q runtime-pg)
   sql c -c 'SELECT pg_sleep(8)' >"$work/session" 2>&1 &
@@ -239,8 +241,10 @@ orphan_and_stop() {
   docker exec -u postgres "$cid" sh -c '(sleep 1; exit 3) >/dev/null 2>&1 &' || return 1
   wait "$session" || { cat "$work/session"; logs c --tail 20 runtime-pg; fail "고아 프로세스가 끝나자 세션이 끊김"; return; }
   if logged c 'untracked child process'; then fail "Postgres가 고아 프로세스를 거둠"; return; fi
+  # 첫 초기화의 임시 서버도 같은 종료 문구를 남기므로 멈춘 뒤에 늘어난 줄만 봄
+  before=$(logs c runtime-pg | wc -l)
   dc c stop runtime-pg >"$work/up" 2>&1 || { cat "$work/up"; return 1; }
-  logged c 'database system is shut down' || { logs c --tail 20 runtime-pg; fail "정상 종료하지 않음"; return; }
+  says 'database system is shut down' stop_logs "$before" || { stop_logs "$before"; fail "정상 종료하지 않음"; return; }
   [ "$(docker inspect -f '{{.State.ExitCode}}' "$cid")" = 0 ] || fail "종료 코드가 0이 아님"
 }
 
