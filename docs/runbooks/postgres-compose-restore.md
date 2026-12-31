@@ -33,6 +33,7 @@
    ```
 
 6. `dc exec runtime-pg-backup pg-ops check`가 0으로 끝나는지 확인
+7. 클러스터마다 복구한 시각이 다름. 빠진 봇 실행은 [디스패처 맞추기](temporal/restore.md)로 다시 시작함
 
 ## 특정 시각으로 복구
 

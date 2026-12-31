@@ -134,7 +134,8 @@ kubectl --context <remote> -n bot-platform exec -c postgres runtime-pg-1 -- psql
 1. `remote`의 값에서 `workloads` 절을 지우고 적용. Temporal, Langfuse, OpenSearch와 서비스가 뜨고, 접속 이름 `<클러스터>-pg-rw`가 같아서 `remote`의 새 주 서버에 붙음
 2. 웹훅과 UI 도메인의 DNS를 `remote`의 인그레스로 바꿈
 3. OpenSearch, ClickHouse, Langfuse의 S3 데이터는 복제하지 않아 빈 상태로 시작함
-4. 잃은 구간에 들어온 웹훅은 GitHub와 Jira에서 다시 보냄. 그 구간의 액션 기록은 외부 시스템의 기록과 대조
+4. `temporal-pg`가 `runtime-pg`보다 앞 시각에서 멈췄으면 그 사이의 봇 실행이 없음. [디스패처 맞추기](temporal/restore.md)로 다시 시작함
+5. 잃은 구간에 들어온 웹훅은 GitHub와 Jira에서 다시 보냄. 그 구간의 액션 기록은 외부 시스템의 기록과 대조
 
 - `<클러스터>-pg-app` Secret은 승격할 때 CNPG가 `remote`에 만들고 그 비밀번호를 앱 역할에 넣음. `main`의 비밀번호와 다름
 - 서비스 역할의 Secret `<역할>-db`([역할과 권한](../design/roles.md))도 대기에는 없고 승격한 뒤 CNPG가 만듦([CNPG 문서](https://cloudnative-pg.io/documentation/1.31/declarative_role_management/#replica-clusters)). 앱은 이 Secret이 생긴 뒤에 켬
