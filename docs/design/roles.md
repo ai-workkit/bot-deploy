@@ -6,7 +6,7 @@
 
 | 클러스터 | 역할 | 쓰는 곳 | 권한 |
 |---|---|---|---|
-| `runtime` | `bot_approval` | bot-approval 서비스 | `approval_proposals`, `approval_approvers`의 `SELECT`, `INSERT`. `approval_proposals`는 `rejected_by`, `rejected_at`, `claimed_at`, `finished_at`, `run_err`만 `UPDATE` |
+| `runtime` | `bot_approval` | bot-approval 서비스 | `approval_proposals`, `approval_approvers`의 `SELECT`, `INSERT`. `approval_proposals`는 `rejected_by`, `rejected_role`, `rejected_at`, `claimed_at`, `finished_at`, `run_err`, `delivery_failed_at`, `decisions_done`, `decision_refusal`만 `UPDATE` |
 | `runtime` | `bot_gateway` | 관문(`cmd/gateway`) | 접속과 스키마 `USAGE`까지. 표와 함수의 권한은 bot-runtime의 마이그레이션이 줌(ai-workkit/bot-runtime#154). 아래 셋도 같음 |
 | `runtime` | `bot_dispatcher` | 디스패처(`cmd/dispatcher`) | |
 | `runtime` | `bot_worker` | 워커(`cmd/worker`) | |
@@ -125,6 +125,20 @@ PASSWORD_runtime=... PASSWORD_bot_approval=... PASSWORD_bot_runtime=... \
 
 하나라도 빠지면 `tests/roles.sh`의 `roles_match_everywhere`가 실패함.
 
+### bot-approval 이미지와 함께 올리기
+
+권한 SQL은 bot-approval의 `0006_approval_decisions.sql`이 더한 열을 가리킴. `migrate` 이미지와 bot-approval 이미지를 같은 배포에서 올림. 하나만 올리면 아래처럼 됨
+
+| 배포한 것 | 결과 |
+|---|---|
+| 새 `migrate`, 0006이 있는 bot-approval | 0006 적용 → 권한 → 서비스 시작 |
+| 새 `migrate`, 0006이 없는 bot-approval | `역할 권한: ERROR: column "rejected_role" of relation "approval_proposals" does not exist (SQLSTATE 42703)`, 종료 코드 1. 권한 SQL 전체가 롤백돼 앞 배포의 권한이 남고 새 서비스는 시작하지 않음 |
+| 옛 `migrate`, 0006이 있는 bot-approval | 마이그레이션은 성공하고 서비스도 시작하지만 거절과 전달 실패, 결정 기록의 `UPDATE`가 `permission denied`로 실패함. 승인과 서명은 됨. 새 `migrate`로 다시 배포하면 됨 |
+| 새 `migrate`로 배포한 뒤 bot-approval만 0006 전으로 되돌림 | 열이 DB에 남아 있어 권한 SQL이 성공함 |
+
+- 0006을 적용한 뒤 권한 SQL이 도는 순서는 `bot-migrate up`이 지킴. 서비스가 그 뒤에 시작하는 순서는 A의 Helm hook과 Argo CD의 `PreSync`, C의 `service_completed_successfully`가 지킴([마이그레이션 계약](tasks/dp-migrate.md))
+- 차트와 Compose에는 아직 bot-approval 서비스가 없음. 더하는 PR이 0006이 든 이미지와 이 권한 SQL이 든 `migrate` 이미지를 함께 고정함
+
 ## TLS
 
 | 접속 | 서버가 요구 | 클라이언트가 확인 |
@@ -208,6 +222,7 @@ sql/roles/emergency.sh revoke --database runtime emergency_<임의 8자리> -- <
 | 서비스 역할 사이 쓰기 거부 | `other_service_cannot_write`, `bot_approval_cannot_delete_or_ddl`, `sync_writes_only_its_columns` |
 | 다른 DB 접속 거부, 두 DB의 `PUBLIC` 권한 회수 | `other_database_is_closed` |
 | 액션 기록, 이력, 이력 파티션의 수정 거부 | `action_journal_is_append_only` |
+| 권한 SQL이 가리키는 열이 없으면 마이그레이션이 실패하고 앞 권한이 남음 | `missing_decision_column_fails_migrate` |
 | 목록의 표가 없으면 마이그레이션 실패, 첫 설치와 다시 실행은 통과 | `missing_action_table_fails_migrate`, `grants_run_before_first_migration`, `migrations_apply_grants` |
 | 권한을 거둔 뒤에도 트리거와 `erase_action()`이 동작 | `action_journal_functions_still_work` |
 | 액션 기록 쓰기의 감사 기록 | `action_journal_writes_are_audited` |
