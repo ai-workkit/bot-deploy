@@ -387,31 +387,76 @@ func TestRepoRejectsOneSidedChange(t *testing.T) {
 	}
 }
 
-// go run은 종료 코드 2를 1로 바꾼다. CI는 README의 종료 코드가 보이도록 빌드한 실행 파일을 돌린다.
+// go run은 종료 코드 2를 1로 바꾼다. CI는 README의 종료 코드가 보이도록 빌드한 실행 파일을 돌리고, 그 실패로 job이 실패한다.
 func TestWorkflowRunsBuiltBinary(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(repoRoot, ".github/workflows/consistency.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	const (
+		job  = "  consistency:\n"
+		step = `      - run: '"$RUNNER_TEMP/deploy-consistency"'` + "\n"
+	)
+	for _, tc := range []struct{ name, old, new, want string }{
+		{"그대로", job, job, ""},
+		{"go run", step, "      - run: go run ./tools/deploy-consistency\n", "go run으로 실행하는 단계"},
+		{"실행 단계 없음", step, "", "실행 파일을 빌드한 뒤 돌리는 단계가 없음"},
+		{"단계의 continue-on-error", step, step + "        continue-on-error: true\n", "비교 단계에 쓸 수 없는 키: continue-on-error"},
+		{"단계의 continue-on-error 식", step, step + "        continue-on-error: ${{ github.event_name == 'push' }}\n",
+			"비교 단계에 쓸 수 없는 키: continue-on-error"},
+		{"단계의 if", step, step + "        if: github.event_name == 'push'\n", "비교 단계에 쓸 수 없는 키: if"},
+		{"단계의 shell", step, step + "        shell: bash {0} || true\n", "비교 단계에 쓸 수 없는 키: shell"},
+		{"job의 continue-on-error", job, job + "    continue-on-error: true\n", "job에 쓸 수 없는 키: continue-on-error"},
+		{"job의 if", job, job + "    if: github.event_name == 'push'\n", "job에 쓸 수 없는 키: if"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := workflowProblem([]byte(replace(t, string(data), tc.old, tc.new)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == "" && got != "" || !strings.HasPrefix(got, tc.want) {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// workflowProblem은 consistency 워크플로가 비교 도구의 실패를 그대로 드러내지 않으면 그 이유를 돌려준다.
+func workflowProblem(data []byte) (string, error) {
 	var workflow struct {
-		Jobs map[string]struct {
-			Steps []struct{ Run string }
-		}
+		Jobs map[string]map[string]any
 	}
 	if err := yaml.Unmarshal(data, &workflow); err != nil {
-		t.Fatal(err)
+		return "", err
+	}
+	job := workflow.Jobs["consistency"]
+	for _, key := range []string{"continue-on-error", "if"} {
+		if _, ok := job[key]; ok {
+			return "job에 쓸 수 없는 키: " + key, nil
+		}
 	}
 	goRun := regexp.MustCompile(`\bgo\s+run\b`)
-	var runs []string
-	for _, step := range workflow.Jobs["consistency"].Steps {
-		if goRun.MatchString(step.Run) {
-			t.Errorf("go run으로 실행하는 단계: %s", step.Run)
+	built := false
+	steps, _ := job["steps"].([]any)
+	for _, s := range steps {
+		step, _ := s.(map[string]any)
+		run, _ := step["run"].(string)
+		if goRun.MatchString(run) {
+			return "go run으로 실행하는 단계: " + run, nil
 		}
-		runs = append(runs, step.Run)
+		switch run {
+		case `go build -o "$RUNNER_TEMP/deploy-consistency" ./tools/deploy-consistency`:
+			built = true
+		case `"$RUNNER_TEMP/deploy-consistency"`:
+			for key := range step {
+				if key != "name" && key != "run" {
+					return "비교 단계에 쓸 수 없는 키: " + key, nil
+				}
+			}
+			if built {
+				return "", nil
+			}
+		}
 	}
-	build := slices.Index(runs, `go build -o "$RUNNER_TEMP/deploy-consistency" ./tools/deploy-consistency`)
-	exec := slices.Index(runs, `"$RUNNER_TEMP/deploy-consistency"`)
-	if build < 0 || exec < build {
-		t.Errorf("실행 파일을 빌드한 뒤 돌리는 단계가 없음(빌드 %d, 실행 %d)", build, exec)
-	}
+	return "실행 파일을 빌드한 뒤 돌리는 단계가 없음", nil
 }

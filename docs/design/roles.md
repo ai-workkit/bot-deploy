@@ -183,6 +183,12 @@ sql/roles/emergency.sh revoke --database runtime emergency_<임의 8자리> -- <
 | 논리 복제([업그레이드](../runbooks/postgres-upgrade.md#메이저-논리-복제)), 표 크기([디스크 가득 참](../runbooks/postgres/disk-full.md), [첫 달 비교](../measurements/postgres-capacity.md#첫-달-비교))의 명령 | 접속 옵션 |
 | 런북의 `pg_dump`, `vacuumdb` | 도구가 접속하자마자 `search_path`를 비우므로 옵션을 더하지 않음 |
 
+`tests/roles.sh`의 `superuser_commands_pin_search_path`가 `docs/`, `charts/`, `compose/`, `tools/`, `sql/`에서 고정하지 않은 명령을 찾음. 찾는 형태는 `tests/fixtures/roles/superuser-psql.txt`에 있음. 찾지 못하는 것
+
+- 변수에 넣은 접속 문자열로 정한 superuser. `psql "$conn"`
+- YAML의 배열로 적은 명령, 표준 입력의 `\connect`, `psql`이 아닌 도구
+- 한 줄에 `psql`이 여럿일 때 하나만 고정한 것
+
 적용하지 않는 곳
 
 - `postgres` DB에만 붙는 명령. 앱 역할이 소유하지 않고, Postgres 15부터 소유자가 아니면 `public`에 객체를 만들지 못함
@@ -209,7 +215,7 @@ sql/roles/emergency.sh revoke --database runtime emergency_<임의 8자리> -- <
 | heartbeat 역할의 권한 | `tests/cnpg-pitr.sh`의 `heartbeat_writes_every_cluster`, `heartbeat_role_only_updates_the_time` |
 | 비상 접속의 기한, 기록, 두 사람 | `emergency_expires_and_is_recorded`, `emergency_is_revoked_on_interrupt`, `emergency_rejects_bad_requests` |
 | 비밀번호가 로그에 남지 않음 | `passwords_stay_out_of_logs` |
-| superuser가 앱 역할의 함수를 부르지 않음 | `emergency_never_calls_app_functions`, `superuser_commands_pin_search_path`, `tests/cnpg-upgrade.sh`의 `record_never_calls_app_functions`와 `upgrade_never_calls_app_functions`, `tests/compose-upgrade.sh`의 `superuser_never_calls_planted_functions` |
+| superuser가 앱 역할의 함수를 부르지 않음 | `emergency_never_calls_app_functions`, `superuser_commands_pin_search_path`, `superuser_psql_forms_are_found`, `tests/cnpg-upgrade.sh`의 `record_never_calls_app_functions`와 `upgrade_never_calls_app_functions`, `tests/compose-upgrade.sh`의 `superuser_never_calls_planted_functions` |
 
 A에서 역할이 만들어지고 생성된 비밀번호로 접속되는지는 `tests/egress-components.sh`가 kind에서 확인함.
 
