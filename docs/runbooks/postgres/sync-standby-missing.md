@@ -23,7 +23,8 @@ done
 |---|---|
 | 대기의 WAL 볼륨이 100% | [디스크 가득 참](disk-full.md). 파드는 `Running`이고 `READY`도 3이라 `df`를 봐야 앎 |
 | 대기가 있는 노드가 `NotReady` | 노드를 되살림 |
-| 대기 파드가 `1/2`이고 `cnpg.io/fencedInstances` 주석이 있음 | 아래 명령으로 정지를 풂. 누가 왜 멈췄는지 먼저 확인 |
+| 대기 파드가 `1/2`이고 `ReplicaDiverged` 이벤트가 있음 | [격리된 대기 되돌리기](diverged-replica.md). 주석을 지워도 풀리지 않음 |
+| 그 이벤트 없이 `cnpg.io/fencedInstances` 주석이 있음 | 아래 명령으로 정지를 풂. 누가 왜 멈췄는지 먼저 확인 |
 | 대기는 떠 있는데 `pg_stat_replication`에 없음 | 대기의 `k logs <파드> -c postgres`. 이어지지 않으면 [대기 새로 만들기](replication-lag.md#대기-새로-만들기) |
 
 ```sh

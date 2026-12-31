@@ -31,6 +31,7 @@
 | 증상 | 런북 | 형태 |
 |---|---|---|
 | `PostgresReplicationLagHigh`, 복제 슬롯이 WAL을 붙잡음 | [복제 지연](replication-lag.md) | A, C(2대) |
+| `ReplicaDiverged` 이벤트, 대기 하나가 `1/2`로 멈춤 | [격리된 대기 되돌리기](diverged-replica.md) | A |
 | `PostgresConnectionsHigh`, `remaining connection slots are reserved` | [연결 고갈](connections-exhausted.md) | A, C |
 | `PostgresDiskUsageHigh`, `PostgresVolumeFullWithin30Days` | [디스크 가득 참](disk-full.md) | A, C |
 | `PostgresRestoreCheckFailed`, `PostgresRestoreCheckStale` | [복구 리허설 실패](restore-check-failed.md) | A, C |
