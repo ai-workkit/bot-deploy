@@ -104,9 +104,7 @@ image() { n=$1 yq '(.images[], .composeImages[]) | select(.name == strenv(n)) | 
 
 setup() {
   local name net
-  yq -r '.secrets[].keys[] | .env // ""' secrets.schema.yaml | grep . | while read -r name; do
-    printf '%s=%s\n' "$name" "$(openssl rand -hex 16)"
-  done >"$work/dotenv"
+  local/random-env.sh >"$work/dotenv" || return 1
   # pgpass의 구분 문자가 든 비밀번호도 되는지 봄
   sed -i.bak 's/^\(POSTGRES_REPLICATION_PASSWORD=\).*/\1p:w\\d/' "$work/dotenv"
   # 전체 구성(full)에서만 씀. ci/compose/lib.sh의 make_secrets와 같은 값
