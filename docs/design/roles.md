@@ -7,10 +7,11 @@
 | 클러스터 | 역할 | 쓰는 곳 | 권한 |
 |---|---|---|---|
 | `runtime` | `bot_approval` | bot-approval 서비스 | `approval_proposals`, `approval_approvers`의 `SELECT`, `INSERT`. `approval_proposals`는 `rejected_by`, `rejected_role`, `rejected_at`, `claimed_at`, `finished_at`, `run_err`, `delivery_failed_at`, `decisions_done`, `decision_refusal`만 `UPDATE` |
-| `runtime` | `bot_gateway` | 관문(`cmd/gateway`) | 접속과 스키마 `USAGE`까지. 표와 함수의 권한은 bot-runtime의 마이그레이션이 줌(ai-workkit/bot-runtime#154). 아래 셋도 같음 |
+| `runtime` | `bot_gateway` | 관문(`cmd/gateway`) | 접속과 스키마 `USAGE`까지. 표와 함수의 권한은 bot-runtime의 마이그레이션이 줌(ai-workkit/bot-runtime#154). 아래 넷도 같음 |
 | `runtime` | `bot_dispatcher` | 디스패처(`cmd/dispatcher`) | |
 | `runtime` | `bot_worker` | 워커(`cmd/worker`) | |
 | `runtime` | `bot_publisher` | 게시기(`cmd/publisher`) | |
+| `runtime` | `bot_budget_api` | 예산 API(`cmd/budget-api`, ai-workkit/bot-runtime#41). 역할만 있고 서비스는 배포하지 않음 | |
 | `runtime` | `bot_runtime` | 옛 공용 역할. 새 서비스는 쓰지 않음([옮기기](#bot_runtime에서-옮기기)) | 접속과 스키마 `USAGE`까지 |
 | `ontology` | `ontology_api` | 온톨로지 API | 표 권한은 ontology 저장소의 마이그레이션이 가짐. 아래 셋도 같음 |
 | `ontology` | `ontology_derive` | 파생 작업 | |
@@ -35,11 +36,12 @@
 | 디스패처 | `bot_dispatcher` | `bot-dispatcher-db` | 4 | `dispatcher` |
 | 워커 | `bot_worker` | `bot-worker-db` | 4 | `worker` |
 | 게시기 | `bot_publisher` | `bot-publisher-db` | 4 | `outbox` |
+| 예산 API | `bot_budget_api` | `bot-budget-api-db` | 4 | 없음. 서비스를 더하는 PR이 정함 |
 
-- 접속 수 상한은 Postgres의 `CONNECTION LIMIT`. 서버 연결을 세며 넷의 합 16은 runtime 쓰기 풀의 상한 20과 `max_connections` 100 안. 4는 추정한 시작값
+- 접속 수 상한은 Postgres의 `CONNECTION LIMIT`. 서버 연결을 세며 다섯의 합 20은 runtime 쓰기 풀의 상한 20과 `max_connections` 100 안. 여섯째 역할을 더하려면 풀의 상한도 봐야 함. 4는 추정한 시작값
 - 서비스는 풀로만 접속함. 풀에서 역할 하나가 쓰는 서버 연결은 파드를 모두 합쳐 4개까지라 넘는 요청은 오류 없이 기다림([풀 크기](postgres.md#풀-크기))
-- 네트워크 정책은 네 구성요소에서 `runtime-pooler-rw`로 가는 길만 엶. 어느 역할로 접속하는지는 비밀번호가 가름
-- 네 프로세스의 배포 매니페스트는 아직 없음. 서비스를 더하는 PR이 위의 역할, 비밀값, 파드 라벨을 씀. 디스패처의 라벨은 `app.kubernetes.io/name: dispatcher`와 `app.kubernetes.io/instance: <릴리스>`, 나머지 셋은 [egress의 라벨](egress.md#봇-서비스를-더하는-pr이-할-일)
+- 네트워크 정책은 표의 네 구성요소에서 `runtime-pooler-rw`로 가는 길만 엶. 어느 역할로 접속하는지는 비밀번호가 가름
+- 다섯 프로세스의 배포 매니페스트는 아직 없음. 서비스를 더하는 PR이 위의 역할, 비밀값, 파드 라벨을 씀. 디스패처의 라벨은 `app.kubernetes.io/name: dispatcher`와 `app.kubernetes.io/instance: <릴리스>`, 관문과 워커, 게시기는 [egress의 라벨](egress.md#봇-서비스를-더하는-pr이-할-일)
 
 그 밖의 bot-runtime 명령
 
@@ -47,7 +49,7 @@
 |---|---|
 | 워크플로 워커(`WORKER_MODE=workflow`) | `bot_worker` |
 | `dispatcher preview`, `reconcile-expect -check` | `bot_dispatcher`. 읽기만 함 |
-| `dispatcher block`, `unblock`, `cancel`, `blocks` | 사람이 실행하며 `bot_block`을 고침. 네 역할에 이 권한을 주지 않음. `bot_operator` 역할을 만들기 전에는 [비상 접속](#비상-접속) |
+| `dispatcher block`, `unblock`, `cancel`, `blocks` | 사람이 실행하며 `bot_block`을 고침. 위 역할에 이 권한을 주지 않음. `bot_operator` 역할을 만들기 전에는 [비상 접속](#비상-접속) |
 | 웹 페이지를 여는 전용 워커 | `slot_renew` 실행만 필요해 `bot_worker`를 쓰지 않음. 배포하는 PR에서 `bot_external_worker`를 만듦 |
 | `botdef`, `boteval`, `codec-server` | DB에 접속하지 않음 |
 
@@ -74,6 +76,15 @@
 
 지우는 PR은 `values.yaml`, `sql/roles/`, Compose, `secrets.schema.yaml`, 테스트에서 이름을 뺌. 배포한 뒤 DB의 역할은 `REASSIGN OWNED`, `DROP OWNED`, `DROP ROLE`로 지우고 Secret `bot-runtime-db`를 지움
 
+## 이미 설치한 환경에 역할 더하기
+
+`bot_budget_api`처럼 뒤에 더한 역할도 순서는 같음. 다른 역할의 접속, 비밀번호, 권한은 바뀌지 않음
+
+1. C는 새 비밀값 이름(`BOT_BUDGET_API_DB_PASSWORD`)을 `.env`에 더해 [비밀값](secrets.md)을 다시 만듦. 없으면 `local/secrets.sh`가 이름을 알리고 멈춤. A는 CNPG가 Secret `bot-budget-api-db`를 만듦. B는 운영 팀이 [같은 SQL](#역할을-만드는-곳)을 새 변수까지 넣어 다시 실행
+2. 역할이 든 차트나 Compose를 배포. C는 `runtime-pg`와 `pgbouncer`가 다시 생성돼 그동안 접속이 끊김
+3. 접속과 스키마 권한이 든 `migrate` 이미지로 올림. 역할보다 먼저 올리면 마이그레이션이 실패함
+4. 표 권한을 주는 bot-runtime 마이그레이션이 든 이미지를 배포
+
 ## 역할을 만드는 곳
 
 | 대상 | 만드는 것 | 비밀번호 |
@@ -93,6 +104,7 @@ B에서 실행하는 예
 ```sh
 PASSWORD_runtime=... PASSWORD_bot_approval=... PASSWORD_bot_runtime=... \
   PASSWORD_bot_gateway=... PASSWORD_bot_dispatcher=... PASSWORD_bot_worker=... PASSWORD_bot_publisher=... \
+  PASSWORD_bot_budget_api=... \
   psql -X -d postgres -f sql/roles/create/runtime.sql
 ```
 

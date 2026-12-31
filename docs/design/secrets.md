@@ -35,6 +35,7 @@
 | `BOT_DISPATCHER_DB_PASSWORD` | `bot-dispatcher-db` / `password` | 위와 같음 |
 | `BOT_WORKER_DB_PASSWORD` | `bot-worker-db` / `password` | 위와 같음 |
 | `BOT_PUBLISHER_DB_PASSWORD` | `bot-publisher-db` / `password` | 위와 같음 |
+| `BOT_BUDGET_API_DB_PASSWORD` | `bot-budget-api-db` / `password` | 위와 같음 |
 | `ONTOLOGY_ANALYST_DB_PASSWORD` | `ontology-analyst-db` / `password` | 위와 같음 |
 | `ONTOLOGY_API_DB_PASSWORD` | `ontology-api-db` / `password` | 위와 같음 |
 | `ONTOLOGY_DERIVE_DB_PASSWORD` | `ontology-derive-db` / `password` | 위와 같음 |
@@ -116,7 +117,7 @@ local/secrets.sh external --store <이름> [--store-kind SecretStore] [--remote-
 `tests/secrets.sh`는 `secrets.schema.yaml`의 키를 차트 템플릿이 읽지 않으면 실패함. 읽는 템플릿이 아직 없는 Secret은 `pending`으로 표시함.
 
 - `k8s: cnpg`인 `pending` 항목은 그때까지 Compose가 읽어야 함. 차트가 읽기 시작하면 표시를 지워야 통과함
-- `runtime-pg-app`, `ontology-pg-app`, 서비스 역할 `<역할>-db` 여섯은 서비스 차트를 더하는 PR([우산 차트](tasks/dp-umbrella.md#서비스-차트-추가))이 읽게 됨
+- `runtime-pg-app`, `ontology-pg-app`, 서비스 역할의 `<역할>-db`는 서비스 차트를 더하는 PR([우산 차트](tasks/dp-umbrella.md#서비스-차트-추가))이 읽게 됨
 - `temporal-web-oidc`는 #32
 - `k8s: none`(`postgres-replication`, `postgres-backup-cipher`)은 쿠버네티스에서 쓰지 않아 표시 없이 Compose 참조만 확인함
 
