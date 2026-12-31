@@ -356,7 +356,7 @@ create_cluster() {
 install() {
   helm template bot-platform "$chart" -n "$ns" -f values-local.yaml --set postgres.clusters.ontology.instances=3 \
     --set postgres.clusters.ontology.resources.requests.memory=256Mi |
-    yq 'select((.metadata.name | test("^(ontology-|action-audit$|pg-selfsigned|pg-audit|opensearch-cluster-master)")) and
+    yq 'select((.metadata.name | test("^(ontology-|action-audit$|pg-selfsigned|pg-audit|opensearch-(cluster-master|tls$|internal-users$))")) and
       .kind != "NetworkPolicy" and .kind != "ScheduledBackup") |
       del(select(.kind == "Cluster") | .spec.plugins, select(.kind == "Cluster") | .spec.backup)' >"$tmp/install.yaml" || return 1
   printf 'Aa1-%s' "$(openssl rand -hex 16)" >"$tmp/password"
@@ -479,7 +479,8 @@ os() {
   local exec=(k exec opensearch-cluster-master-0 -c opensearch --)
   [ -n "$kind_name" ] || exec=(dc exec -T opensearch)
   "${exec[@]}" sh -c 'password=${OPENSEARCH_INITIAL_ADMIN_PASSWORD:-$(cat /run/secrets/opensearch-admin-password)}
-    curl -sSk --fail-with-body --max-time 20 -u "admin:$password" "https://localhost:9200/$1"' sh "$1"
+    curl -sS --cacert config/certs/ca.crt --fail-with-body --max-time 20 -u "admin:$password" \
+      "https://opensearch-cluster-master:9200/$1"' sh "$1"
 }
 # stored <구문에 든 낱말>: 감사 색인에 그 구문이 있는지
 stored() {

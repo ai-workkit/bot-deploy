@@ -124,7 +124,7 @@ networks:
 
 | uid | Secret |
 |---|---|
-| 1000 | `temporal-pg-app`, `temporal-internode-tls`, `temporal-frontend-tls`, `temporal-web-tls`, `temporal-web-oidc`, `opensearch-admin`, `opensearch-ontology-indexer`, `opensearch-ontology-api` |
+| 1000 | `temporal-pg-app`, `temporal-internode-tls`, `temporal-frontend-tls`, `temporal-web-tls`, `temporal-web-oidc`, `opensearch-tls`, `opensearch-admin`, `opensearch-ontology-indexer`, `opensearch-ontology-api` |
 | 1001 | `langfuse-app`, `langfuse-pg-app`, `langfuse-redis-auth`, `langfuse-clickhouse`, `langfuse-s3`, `langfuse-oidc` |
 | 101 | `edge-tls`(#11이 만드는 프록시 인증서) |
 | 바꾸지 않음 | `runtime-pg-app`, `ontology-pg-app`, 서비스 역할의 `*-db`, `*-pg-server-tls`, `pgbouncer-tls`, `postgres-replication`, `postgres-backup-cipher`, `postgres-backup-s3`. root로 시작하는 컨테이너만 읽음 |
@@ -322,7 +322,8 @@ healthcheck:
     - CMD-SHELL
     - >-
       printf 'user = "admin:%s"\n' "$$(cat /run/secrets/opensearch-admin-password)" |
-      curl -fsk -K - -o /dev/null 'https://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=3s'
+      curl -fsS --cacert config/certs/ca.crt --resolve opensearch-cluster-master:9200:127.0.0.1 -K - -o /dev/null
+      'https://opensearch-cluster-master:9200/_cluster/health?wait_for_status=yellow&timeout=3s'
 ```
 
 - `otel-collector` 이미지에는 셸도 `wget`도 없음. 이미 고정된 `busybox` 이미지로 일회성 서비스 `otel-probe`를 두고 볼륨에 실행 파일과 라이브러리를 복사해 읽기 전용으로 붙임. 이 `busybox`는 동적 링크라 파일 하나만 복사하면 실행되지 않음. Compose의 이미지 마운트는 Docker가 실험 기능이라고 경고해 쓰지 않음
@@ -372,7 +373,7 @@ services:
           done
         }
         own 101 edge-tls
-        own 1000 temporal-pg-app temporal-internode-tls temporal-frontend-tls temporal-web-tls temporal-web-oidc opensearch-admin opensearch-ontology-indexer opensearch-ontology-api
+        own 1000 temporal-pg-app temporal-internode-tls temporal-frontend-tls temporal-web-tls temporal-web-oidc opensearch-tls opensearch-admin opensearch-ontology-indexer opensearch-ontology-api
         own 1001 langfuse-app langfuse-pg-app langfuse-redis-auth langfuse-clickhouse langfuse-s3 langfuse-oidc
     restart: "no"
     network_mode: none
@@ -426,7 +427,7 @@ services:
 | `temporal`의 depends_on | `temporal-pg` 헬스, `temporal-schema` 완료 |
 | `temporal-namespaces` | 일회성. `temporal` 헬스를 기다린 뒤 없는 네임스페이스만 만듦([네임스페이스](../temporal.md#네임스페이스)) |
 | `temporal-ui` | `environment`는 Helm 렌더링의 `temporal-web`과 같음. `temporal-web-tls`를 `/etc/temporal/tls/`에 붙임. `temporal` 헬스와 `temporal-namespaces`, `secrets-owner` 완료를 기다림 |
-| `opensearch` | `entrypoint`가 `OPENSEARCH_INITIAL_ADMIN_PASSWORD`를 파일에서 채우고 `./opensearch-docker-entrypoint.sh opensearch`를 `exec`. `ulimits.nofile` 65536, `stop_grace_period` 1분, 볼륨은 `/usr/share/opensearch/data` |
+| `opensearch` | `entrypoint`가 `OPENSEARCH_INITIAL_ADMIN_PASSWORD`를 파일에서 채우고 `./opensearch-docker-entrypoint.sh opensearch`를 `exec`. 인증서와 계정은 [보안 설정](../opensearch.md#보안-설정). `ulimits.nofile` 65536, `stop_grace_period` 1분, 볼륨은 `/usr/share/opensearch/data` |
 
 ### 규칙 검사 `tests/compose.sh`
 

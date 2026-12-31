@@ -41,7 +41,7 @@ vars=$(yq -r '.secrets[].keys[] | .env // ""' secrets.schema.yaml | grep .)
 quoted_refs() {
   local source
   for source in $(yq -r '.services.pgbouncer.secrets[] | select((.target // "") | test("^role-")) | .source' \
-    compose/pgbouncer.yaml) $(yq -r '.services.opensearch-accounts.secrets[].source' compose/data.yaml); do
+    compose/pgbouncer.yaml) $(yq -r '.services.opensearch-accounts.secrets[].source | select(test("-password$"))' compose/data.yaml); do
     S=$source yq -N -r '.secrets[strenv(S)].file // ""' compose/*.yaml | grep . | sort -u |
       sed 's|^${BOT_SECRETS_DIR:?}/||'
   done

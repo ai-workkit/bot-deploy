@@ -59,7 +59,7 @@ opensearch() {
   # shellcheck disable=SC2016  # 컨테이너 안의 셸이 풂
   dc exec -T opensearch sh -euc '
     printf "user = \"admin:%s\"\n" "$(cat /run/secrets/opensearch-admin-password)" |
-      curl -fsSk -K - -H "content-type: application/json" "$@"' - "$@"
+      curl -fsS --cacert config/certs/ca.crt -K - -H "content-type: application/json" "$@"' - "$@"
 }
 opensearch_stores_a_document() {
   opensearch -X PUT 'https://opensearch-cluster-master:9200/compose-smoke/_doc/1?refresh=true' -d '{"n": 1}' || return 1

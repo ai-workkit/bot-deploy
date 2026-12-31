@@ -8,6 +8,20 @@
 ## 처음 한 번
 
 - `<BOT_SECRETS_DIR>/temporal-internode-ca.prom`이 없는 서버는 `compose/deploy.sh` 전에 root로 [`certs.sh issue`](temporal/certificate-expiry.md#compose)를 한 번 실행. node-exporter가 이 파일을 붙여 없으면 배포가 실패함
+- `<BOT_SECRETS_DIR>/opensearch-tls`가 없는 서버는 [아래 절](#opensearch의-보안-설정이-새로-시작하는-배포)을 먼저 봄. 인증서 없이는 OpenSearch가 시작하지 못하고, 이 배포에서 OpenSearch의 보안 설정이 새로 시작함
+
+## OpenSearch의 보안 설정이 새로 시작하는 배포
+
+`opensearch-tls`를 처음 쓰는 배포에서 한 번. 감사 기록은 남고 OpenSearch의 계정, 역할, 매핑은 처음으로 돌아감([옛 설치](../design/opensearch.md#옛-설치)). 쿠버네티스도 1, 2, 5, 6은 같음.
+
+1. 직접 만든 계정, 역할, 매핑이 있으면 `admin`으로 `GET /_plugins/_security/api/internalusers`, `/roles`, `/rolesmapping`을 불러 적어 둠. 응답에 비밀번호는 없으므로 새로 정해야 함. 배포 뒤에는 옛 내용을 읽을 수 없음
+2. 비밀값 `opensearch-admin`이 앞으로 쓸 비밀번호인지 확인. OpenSearch에서만 바꿔 둔 비밀번호는 사라지고 이 값으로 시작함. 서버가 약한 값을 거부하지 않음
+3. root로 [`certs.sh issue`](temporal/certificate-expiry.md#compose)를 실행. 쿠버네티스는 차트의 `Certificate`를 cert-manager가 발급함
+4. `compose/deploy.sh`로 올림. OpenSearch가 다시 시작하는 동안 감사 로그의 전송이 멈췄다가 이어짐
+5. `opensearch-accounts`가 0으로 끝났는지, `pg-audit`이 정상인지 확인. `opensearch-accounts`가 계정을 적은 뒤 옛 보안 설정의 색인을 지움
+6. 1에서 적은 것을 REST API로 다시 만듦
+
+- 되돌리기: 이전 커밋을 올리면 보안 설정이 그 버전의 처음 상태로 다시 시작함. 지운 계정과 역할은 돌아오지 않으므로 1의 기록으로 다시 만듦
 
 ## 순서
 

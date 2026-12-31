@@ -62,8 +62,8 @@
 | `ACTION_LOG_S3_EXPORT_ACCESS_KEY`, `ACTION_LOG_S3_EXPORT_SECRET_KEY` | `action-log-s3-export` / `access-key`, `secret-key` | [액션 기록의 덤프](#액션-기록의-저장소)를 쓰는 계정. 로컬 쿠버네티스에서는 내장 SeaweedFS의 계정이 됨. Compose는 아직 쓰지 않지만 빈 값은 거부되므로 아무 값이나 적음 |
 | `ACTION_LOG_S3_VERIFY_ACCESS_KEY`, `ACTION_LOG_S3_VERIFY_SECRET_KEY` | `action-log-s3-verify` / `access-key`, `secret-key` | 덤프를 검사하는 계정. 위와 같음 |
 | `ACTION_LOG_S3_BACKUP_ACCESS_KEY`, `ACTION_LOG_S3_BACKUP_SECRET_KEY` | `action-log-s3-backup` / `access-key`, `secret-key` | 액션 본문을 백업하는 계정. 위와 같음 |
-| `OPENSEARCH_ADMIN_PASSWORD` | `opensearch-admin` / `password` | OpenSearch의 비밀번호 강도 검사를 통과해야 함 |
-| `OPENSEARCH_ONTOLOGY_INDEXER_PASSWORD` | `opensearch-ontology-indexer` / `password` | 온톨로지 색인기의 [계정](opensearch.md#계정). 위와 같은 검사를 거침 |
+| `OPENSEARCH_ADMIN_PASSWORD` | `opensearch-admin` / `password` | 대문자, 소문자, 숫자, 기호를 섞음. 서버가 띄울 때 검사하지 않음 |
+| `OPENSEARCH_ONTOLOGY_INDEXER_PASSWORD` | `opensearch-ontology-indexer` / `password` | 온톨로지 색인기의 [계정](opensearch.md#계정). OpenSearch의 비밀번호 강도 검사를 통과해야 함 |
 | `OPENSEARCH_ONTOLOGY_API_PASSWORD` | `opensearch-ontology-api` / `password` | 온톨로지 API의 계정. 위와 같음 |
 | `LANGFUSE_OIDC_CLIENT_ID`, `LANGFUSE_OIDC_CLIENT_SECRET` | `langfuse-oidc` / `client-id`, `client-secret` | IdP에 등록한 Langfuse 클라이언트 |
 | `TEMPORAL_WEB_OIDC_CLIENT_ID`, `TEMPORAL_WEB_OIDC_CLIENT_SECRET` | `temporal-web-oidc` / `client-id`, `client-secret` | #32가 읽을 예정 |

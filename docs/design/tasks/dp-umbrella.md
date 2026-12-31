@@ -133,6 +133,7 @@
 | `langfuse.postgresql` | `deploy` `false`, `host` `langfuse-pg-rw`, `auth.username`·`auth.database` `langfuse`, `auth.existingSecret` `langfuse-pg-app`, `auth.secretKeys.userPasswordKey` `password` | CNPG 사용 |
 | `langfuse.clickhouse.crdCheck` | `false` | 클러스터 없는 렌더링 |
 | `opensearch.majorVersion` | `"3"` | 다이제스트 태그 허용 |
+| `opensearch.config`, `secretMounts`, `extraVolumes` | [보안 설정](../opensearch.md#보안-설정) | 데모 설정 대신 쓸 인증서와 계정 |
 
 - YAML 앵커와 병합 키를 쓰지 않고 두 datastore를 각각 적음
 
@@ -399,7 +400,7 @@ tests/schema.sh
 - 사내 클러스터에 cert-manager나 CNPG 운영자가 이미 있는지: #1에서 확인. 운영자가 이미 있으면 CRD 소유권 충돌로 1단계가 실패하므로 설치를 멈추고 이 계약을 고침
 - [미확인] Temporal 1.33.0의 `postgres12` 플러그인과 Postgres 18 조합. `dp.tp-persist`에서 스키마 생성과 함께 확인
 - [미확인] ClickHouse 운영자는 Langfuse 차트 주석이 alpha 품질이라고 적음. 운영 중 업그레이드와 장애 복구는 `dp.obs`에서 확인
-- OpenSearch 기본 데모 인증서 교체, Valkey와 SeaweedFS의 이중화는 이 차트가 정하지 않음. 앞은 `dp.tls`, 뒤는 `dp.values`와 `dp.obs`에서 정함
+- Valkey와 SeaweedFS의 이중화는 이 차트가 정하지 않음. `dp.values`와 `dp.obs`에서 정함
 - 차트 저장소가 내려가면 의존성을 받지 못함. 압축 파일을 저장소에 넣지 않으므로 CI가 실패함
 
 ## 출처

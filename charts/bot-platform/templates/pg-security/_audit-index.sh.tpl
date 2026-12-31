@@ -7,7 +7,7 @@ policy=$url/_plugins/_ism/policies/pg-audit
 call() {
   printf 'Authorization: Basic %s\n' \
     "$( (printf admin: && cat /run/secrets/opensearch/password) | base64 -w0)" |
-    curl -sSk --max-time 30 -H @- "$@"
+    curl -sS --cacert /run/secrets/opensearch-ca/ca.crt --max-time 30 -H @- "$@"
 }
 put() { call --fail-with-body -X PUT -H 'Content-Type: application/json' --data-binary "@$1" "$2"; }
 

@@ -65,7 +65,7 @@ has_san() {
 
 renders_same_certificates() {
   render company && render local || return 1
-  [ "$(cert_names local | wc -l)" -eq 11 ] || fail "인증서가 11개가 아님: $(cert_names local)" || return 1
+  [ "$(cert_names local | wc -l)" -eq 12 ] || fail "인증서가 12개가 아님: $(cert_names local)" || return 1
   diff <(yq -N 'select(.kind == "Certificate") | del(.spec.issuerRef.name)' "$tmp/company.yaml") \
     <(yq -N 'select(.kind == "Certificate") | del(.spec.issuerRef.name)' "$tmp/local.yaml")
 }
@@ -102,7 +102,7 @@ usages_match_design() {
     "temporal-internode-tls $both" "temporal-frontend-tls $both" \
     "temporal-web-tls $client" "temporal-worker-tls $client" "bot-dispatcher-tls $client" "bot-worker-tls $client" \
     "runtime-pg-server-tls $server" "ontology-pg-server-tls $server" "temporal-pg-server-tls $server" \
-    "langfuse-pg-server-tls $server" "pgbouncer-tls $server" | sort) \
+    "langfuse-pg-server-tls $server" "pgbouncer-tls $server" "opensearch-tls $both" | sort) \
     <(yq -N 'select(.kind == "Certificate" and .spec.isCA != true) | .metadata.name + " " + (.spec.usages | sort | join(","))' \
       "$tmp/local.yaml" | sort)
 }
@@ -134,7 +134,13 @@ certificates_match_consumers() {
   done
   has_san temporal-pg-server-tls \
     "$(yq '.temporal.server.config.persistence.datastores.default.sql.connectAddr' "$chart/values.yaml" | cut -d: -f1)" &&
-    has_san langfuse-pg-server-tls "$(yq '.langfuse.postgresql.host' "$chart/values.yaml")"
+    has_san langfuse-pg-server-tls "$(yq '.langfuse.postgresql.host' "$chart/values.yaml")" || return 1
+  # 노드는 인증서의 주체(첫 접속 이름)로 서로를 가림
+  server=$(yq '.opensearch.config["opensearch.yml"] | from_yaml | .["plugins.security.nodes_dn"] | join(",")' "$chart/values.yaml")
+  [ "$server" = "CN=$(cert local opensearch-tls .spec.commonName)" ] || fail "OpenSearch의 nodes_dn: $server" || return 1
+  # shellcheck disable=SC2016 # $1은 yq의 치환
+  grep -qxF opensearch-tls <<<"$(yq '.opensearch.secretMounts[].secretName' "$chart/values.yaml")" &&
+    has_san opensearch-tls "$(yq '.exporters.opensearch.http.endpoint | sub("^https://([^:]*):.*", "$1")' compose/postgres/audit.yaml)"
 }
 
 schema_rejects_bad_certificate() {
@@ -242,7 +248,7 @@ compose_issue_replaces_only_failing() {
   cp -R "$tmp/compose" "$tmp/reissue"
   rm "$tmp/reissue/temporal-web-tls/tls.key"
   "$certs" issue "$tmp/reissue" >"$tmp/issued" || return 1
-  if [ "$(grep -c '^유지 ' "$tmp/issued")" -ne 10 ] || ! grep -qx '발급 temporal-web-tls' "$tmp/issued"; then
+  if [ "$(grep -c '^유지 ' "$tmp/issued")" -ne 11 ] || ! grep -qx '발급 temporal-web-tls' "$tmp/issued"; then
     cat "$tmp/issued"
     return 1
   fi
@@ -276,7 +282,7 @@ compose_internode_has_its_own_ca() {
   local dir=$tmp/internode name=temporal-internode-tls other
   "$certs" issue "$dir" >/dev/null && cp -R "$dir/$name" "$tmp/internode-before" &&
     "$certs" issue "$dir" "$tmp/company-ca.crt" "$tmp/company-ca.key" >"$tmp/issued" || return 1
-  if ! grep -qx "유지 $name" "$tmp/issued" || [ "$(grep -c '^발급 ' "$tmp/issued")" -ne 10 ]; then
+  if ! grep -qx "유지 $name" "$tmp/issued" || [ "$(grep -c '^발급 ' "$tmp/issued")" -ne 11 ]; then
     cat "$tmp/issued"
     return 1
   fi
@@ -337,7 +343,7 @@ compose_company_ca_needs_args() {
   CERT_DAYS=20 "$certs" issue "$dir" "$tmp/company-ca.crt" "$tmp/company-ca.key" >/dev/null || return 1
   issue_fails_and_keeps "$certs" "$dir" "$hint" || return 1
   "$certs" issue "$dir" "$tmp/company-ca.crt" "$tmp/company-ca.key" >"$tmp/issued" || return 1
-  if [ "$(grep -c '^발급 ' "$tmp/issued")" -ne 11 ]; then cat "$tmp/issued"; return 1; fi
+  if [ "$(grep -c '^발급 ' "$tmp/issued")" -ne 12 ]; then cat "$tmp/issued"; return 1; fi
   "$certs" check "$dir" && signed_by "$tmp/company-ca.crt" "$dir/temporal-web-tls" || return 1
   [ ! -e "$dir/ca.key" ] || fail "받은 CA인데 CA 키가 생김"
 }
@@ -354,9 +360,9 @@ compose_self_signed_renews_without_args() {
   local dir=$tmp/self-renew
   CERT_DAYS=20 "$certs" issue "$dir" >/dev/null && cp "$dir/ca.crt" "$tmp/self-renew-ca.crt" &&
     "$certs" issue "$dir" >"$tmp/issued" || return 1
-  if [ "$(grep -c '^발급 ' "$tmp/issued")" -ne 11 ]; then cat "$tmp/issued"; return 1; fi
+  if [ "$(grep -c '^발급 ' "$tmp/issued")" -ne 12 ]; then cat "$tmp/issued"; return 1; fi
   cmp "$tmp/self-renew-ca.crt" "$dir/ca.crt" && "$certs" check "$dir" && "$certs" issue "$dir" >"$tmp/issued" || return 1
-  [ "$(grep -c '^유지 ' "$tmp/issued")" -eq 11 ] || { cat "$tmp/issued"; return 1; }
+  [ "$(grep -c '^유지 ' "$tmp/issued")" -eq 12 ] || { cat "$tmp/issued"; return 1; }
 }
 
 compose_unreadable_certificate_list_fails() {

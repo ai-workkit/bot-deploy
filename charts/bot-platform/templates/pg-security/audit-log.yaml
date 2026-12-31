@@ -54,6 +54,7 @@ spec:
           volumeMounts:
             - {name: config, mountPath: /etc/pg-audit, readOnly: true}
             - {name: opensearch, mountPath: /run/secrets/opensearch, readOnly: true}
+            - {name: opensearch-ca, mountPath: /run/secrets/opensearch-ca, readOnly: true}
       containers:
         - name: collector
           image: {{ include "bot-platform.image" (index .Values "otel-collector").image }}
@@ -75,6 +76,7 @@ spec:
           volumeMounts:
             - {name: config, mountPath: /etc/pg-audit, readOnly: true}
             - {name: opensearch, mountPath: /run/secrets/opensearch, readOnly: true}
+            - {name: opensearch-ca, mountPath: /run/secrets/opensearch-ca, readOnly: true}
             - {name: pods, mountPath: /var/log/pods, readOnly: true}
             - {name: offsets, mountPath: /var/lib/otelcol}
       volumes:
@@ -84,6 +86,10 @@ spec:
           secret:
             secretName: opensearch-admin
             items: [{key: password, path: password}]
+        - name: opensearch-ca
+          secret:
+            secretName: opensearch-tls
+            items: [{key: ca.crt, path: ca.crt}]
         - name: pods
           hostPath: {path: /var/log/pods, type: Directory}
         # 파드가 바뀌어도 읽은 위치가 남아야 함
