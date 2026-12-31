@@ -884,6 +884,8 @@ langfuse:
         createBuckets:
           - {name: langfuse}
           - {name: langfuse-events, ttl: 7d}
+          # bot-runtime의 큰 이벤트 본문. 디스패처가 지우므로 기한을 두지 않음. 버전 관리를 켜면 지운 본문이 남음
+          - {name: bot-runtime-claim}
           # 로컬의 Postgres 백업
           - {name: postgres-backup}
     image:

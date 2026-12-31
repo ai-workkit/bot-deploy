@@ -164,8 +164,9 @@ jobs:
           helm repo add langfuse https://langfuse.github.io/langfuse-k8s
           helm repo add opensearch https://opensearch-project.github.io/helm-charts
           helm dependency build charts/bot-platform
-      - run: shellcheck local/secrets.sh tests/secrets.sh
+      - run: shellcheck local/secrets.sh tests/secrets.sh tests/s3-accounts.sh
       - run: tests/secrets.sh
+      - run: tests/s3-accounts.sh
 
   cnpg-failover:
     runs-on: ubuntu-24.04

@@ -146,16 +146,44 @@ lookup() {
   done
 }
 
-# seaweedfs_config <S3 키> <S3 비밀 키> [<백업 키> <백업 비밀 키>]
-# 내장 SeaweedFS의 S3 계정 설정. Langfuse 차트가 만드는 것과 같은 구조. 값은 인자가 아닌 환경 변수로 넘김
-# 백업 키를 주면 postgres-backup 버킷만 쓰는 계정을 더함
+# seaweedfs_config <값을 찾는 함수>
+# 내장 SeaweedFS의 S3 계정 설정. 첫 계정은 Langfuse 차트가 만드는 것과 같은 구조이고 나머지는 스키마의 정책만 받음
+# 함수는 <Secret> <키>를 받아 found를 정함. 값은 인자가 아닌 환경 변수로 yq에 넘김
 seaweedfs_config() {
-  AK=$1 SK=$2 BACKUP_AK=${3:-} BACKUP_SK=${4:-} yq -n -o=json -I0 '{"identities": [{"name": strenv(AK),
+  local get=$1 config ak name
+  "$get" langfuse-s3 accessKey
+  ak=$found
+  "$get" langfuse-s3 secretKey
+  config=$(AK=$ak SK=$found yq -n -o=json -I0 '{"identities": [{"name": strenv(AK),
     "credentials": [{"accessKey": strenv(AK), "secretKey": strenv(SK)}],
-    "actions": ["Admin", "Read", "Write", "List", "Tagging"]}, {"name": "postgres-backup",
-    "credentials": [{"accessKey": strenv(BACKUP_AK), "secretKey": strenv(BACKUP_SK)}],
-    "actions": ["Read:postgres-backup", "Write:postgres-backup", "List:postgres-backup", "Tagging:postgres-backup"]}
-    ] | map(select(.credentials[0].accessKey != ""))}'
+    "actions": ["Admin", "Read", "Write", "List", "Tagging"]}]}')
+  for name in $(yq -r '.secrets[] | select(has("seaweedfs")) | .name' "$schema"); do
+    "$get" "$name" access-key
+    ak=$found
+    "$get" "$name" secret-key
+    # shellcheck disable=SC2016  # $policy는 yq 변수
+    config=$(CONFIG=$config NAME=$name AK=$ak SK=$found yq -o=json -I0 '
+      (.secrets[] | select(.name == strenv(NAME)) | {"Version": "2012-10-17", "Statement": .seaweedfs} | to_json(0)) as $policy |
+      strenv(CONFIG) | from_json |
+      .identities += [{"name": strenv(NAME), "credentials": [{"accessKey": strenv(AK), "secretKey": strenv(SK)}],
+        "policyNames": [strenv(NAME)]}] |
+      .policies += [{"name": strenv(NAME), "content": $policy}]' "$schema")
+  done
+  # Postgres 백업을 이 저장소에 두는 곳은 로컬 쿠버네티스뿐. 다른 대상에는 원격 저장소의 키를 넣지 않음
+  if [ "$cmd" = k8s ]; then
+    "$get" postgres-backup-s3 access-key
+    ak=$found
+    "$get" postgres-backup-s3 secret-key
+    config=$(CONFIG=$config AK=$ak SK=$found yq -n -o=json -I0 'strenv(CONFIG) | from_json |
+      .identities += [{"name": "postgres-backup", "credentials": [{"accessKey": strenv(AK), "secretKey": strenv(SK)}],
+        "actions": ["Read:postgres-backup", "Write:postgres-backup", "List:postgres-backup", "Tagging:postgres-backup"]}]')
+  fi
+  printf '%s' "$config"
+}
+
+# 스키마의 <Secret> <키>에 맞는 .env 값
+env_value() {
+  lookup "$(awk -F'|' -v s="$1" -v k="$2" '$1 == s && $2 == k { print $3 }' <<<"$entries")"
 }
 
 # PgBouncer의 userlist.txt와 OpenSearch 헬스체크의 curl 설정이 큰따옴표 안에 그대로 넣는 비밀번호
@@ -169,7 +197,7 @@ goes_into_quotes() {
 
 # .env의 값을 $work/<Secret>/<키> 파일로 만듦. 빠진 키가 하나라도 있으면 아무것도 내보내지 않음
 stage() {
-  local secret key var derive by missing=() quoted=() ak sk backup_ak="" backup_sk=""
+  local secret key var derive by missing=() quoted=()
   load_env
   while IFS='|' read -r secret key var derive by; do
     [ -n "$var" ] || continue
@@ -190,18 +218,7 @@ stage() {
         printf '%s' "$found" >"$work/$secret/$key"
         ;;
       seaweedfs)
-        lookup LANGFUSE_S3_ACCESS_KEY
-        ak=$found
-        lookup LANGFUSE_S3_SECRET_KEY
-        sk=$found
-        # Postgres 백업을 이 저장소에 두는 곳은 로컬 쿠버네티스뿐. 다른 대상에는 원격 저장소의 키를 넣지 않음
-        if [ "$cmd" = k8s ]; then
-          lookup POSTGRES_BACKUP_S3_ACCESS_KEY
-          backup_ak=$found
-          lookup POSTGRES_BACKUP_S3_SECRET_KEY
-          backup_sk=$found
-        fi
-        printf '%s' "$(seaweedfs_config "$ak" "$sk" "$backup_ak" "$backup_sk")" >"$work/$secret/$key"
+        seaweedfs_config env_value >"$work/$secret/$key"
         ;;
       *) die "모르는 derive: $derive" ;;
     esac
@@ -303,13 +320,20 @@ apply_k8s() {
     -f "$work/manifests.yaml"
 }
 
+# <Secret> <키> 자리에 넣어 두었다가 템플릿으로 바꿀 이름
+external_name() {
+  case $1 in
+    langfuse-s3) found=__$2__ ;;
+    *) found=__$1_$2__ found=${found//-/_} ;;
+  esac
+}
+
 external_manifests() {
-  local name keys derived doc template
+  local name keys derived doc template accounts
   [ -n "$store" ] || die "external에는 --store가 필요함"
-  # 저장소에서 받은 두 값을 External Secrets의 템플릿이 같은 구조로 조립함
-  template=$(seaweedfs_config __ACCESS__ __SECRET__)
-  template=${template//'"__ACCESS__"'/'{{ .accessKey | toJson }}'}
-  template=${template//'"__SECRET__"'/'{{ .secretKey | toJson }}'}
+  # 저장소에서 받은 값을 External Secrets의 템플릿이 같은 구조로 조립함
+  template=$(seaweedfs_config external_name | sed 's/"__\([A-Za-z0-9_]*\)__"/{{ .\1 | toJson }}/g')
+  accounts=$(yq -r '.secrets[] | select(has("seaweedfs")) | .name' "$schema")
   for name in $(cut -d'|' -f1 <<<"$entries" | uniq); do
     keys=$(awk -F'|' -v s="$name" '$1 == s && $4 == "" && $5 == "" { print $2 }' <<<"$entries")
     [ -n "$keys" ] || continue
@@ -327,6 +351,11 @@ external_manifests() {
         yq '.spec.target.template.data = ([strenv(KEYS) | split("\n") | .[] |
             {"key": ., "value": "{{ ." + . + " }}"}] | from_entries) |
           .spec.target.template.data[strenv(DERIVED)] = strenv(TEMPLATE)' <<<"$doc")
+      # 다른 Secret의 키는 템플릿만 읽고 이 Secret에 남지 않음
+      # shellcheck disable=SC2016  # $a와 $k는 yq 변수
+      doc=$(ACCOUNTS=$accounts PREFIX=$remote_prefix \
+        yq '.spec.data += [strenv(ACCOUNTS) | split("\n") | .[] | . as $a | ("access-key", "secret-key") | . as $k |
+          {"secretKey": ($a + "_" + $k | sub("-", "_")), "remoteRef": {"key": strenv(PREFIX) + $a, "property": $k}}]' <<<"$doc")
     fi
     printf -- '---\n%s\n' "$doc"
   done
