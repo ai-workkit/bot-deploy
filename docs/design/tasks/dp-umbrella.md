@@ -165,7 +165,7 @@
 |---|---|
 | `pinnedTag` | 문자열, `pattern` `^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}@sha256:[0-9a-f]{64}$`, `not: {pattern: "^latest@"}` |
 | `image` | `required` `repository`, `tag`. `additionalProperties: false`. 키는 `registry`, `repository`, `tag`(`pinnedTag`), `digest`(빈 문자열이나 null만), `pullPolicy`(`IfNotPresent`, `Always`, `Never`, null), `pullSecrets`(배열이나 null) |
-| `temporalSql` | `additionalProperties: false`. `required` `pluginName`, `databaseName`, `connectAddr`, `user`, `existingSecret`, `secretKey`. 그 밖에 `createDatabase`, `manageSchema`(불리언), `driverName`, `connectProtocol`, `maxConnLifetime`(문자열), `maxConns`, `maxIdleConns`(1 이상 정수), `tls`(객체). `password` 키가 없어 평문 비밀번호를 거부 |
+| `temporalSql` | `additionalProperties: false`. `required` `pluginName`, `databaseName`, `connectAddr`, `user`, `existingSecret`, `secretKey`, `connectAttributes`(`connect_timeout`만). 그 밖에 `createDatabase`, `manageSchema`(불리언), `driverName`, `connectProtocol`, `maxConnLifetime`(문자열), `maxConns`, `maxIdleConns`(1 이상 정수), `tls`(객체). `password` 키가 없어 평문 비밀번호를 거부 |
 
 - 경로별 규칙
   - `tags`: 키 `operators`, `data`, `services`(불리언), 셋 다 `required`, `additionalProperties: false`

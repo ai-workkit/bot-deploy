@@ -20,6 +20,7 @@ services:
       SQL_PORT: "5432"
       SQL_USER: temporal
       SQL_PASSWORD: ""
+      SQL_CONNECT_ATTRIBUTES: connect_timeout=5
       SQL_TLS: "true"
       SQL_TLS_CA_FILE: /etc/temporal/tls/postgres/ca.crt
       SQL_TLS_DISABLE_HOST_VERIFICATION: "false"
@@ -47,7 +48,7 @@ services:
   # 인증서 주체마다 되는 요청을 나눈 서버(docs/design/temporal.md 「권한」)
   temporal:
     <<: *common
-    labels: {bot-platform.config: "9ef131dbd901"}
+    labels: {bot-platform.config: "89987bf94c05"}
     image: ghcr.io/ai-workkit/temporal-server:1.33.0-5792091219df@sha256:15ae063fa9dc8e9a1cd1d94674c1368be0b4776cafdf68c375178d909f84c604
     environment:
       POD_IP: ""
@@ -277,6 +278,7 @@ configs:
           default:
             sql:
               connectAddr: temporal-pg-rw:5432
+              connectAttributes: {connect_timeout: "5"}
               connectProtocol: tcp
               databaseName: temporal
               driverName: postgres12
@@ -292,6 +294,7 @@ configs:
           visibility:
             sql:
               connectAddr: temporal-pg-rw:5432
+              connectAttributes: {connect_timeout: "5"}
               connectProtocol: tcp
               databaseName: temporal_visibility
               driverName: postgres12

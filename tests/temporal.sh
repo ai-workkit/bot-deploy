@@ -254,6 +254,15 @@ def connections_fit_postgres():
         check(pods * per_pod <= limit - RESERVED, f"{target}: 파드 {pods}개 × 연결 {per_pod}개, max_connections {limit}")
 
 
+# 사라진 주 서버로 가던 접속이 서버의 시작을 붙잡지 않음
+def database_connections_give_up():
+    for target in HELM:
+        for config in (helm_config(target), compose_config(target)):
+            for name, store in config["persistence"]["datastores"].items():
+                got = store["sql"].get("connectAttributes")
+                check(got == {"connect_timeout": "5"}, f"{target} {name}: {got}")
+
+
 def namespaces_match_compose():
     for target in HELM:
         job = one(helm(target), "Job", "bot-platform-temporal-namespace")
@@ -322,7 +331,7 @@ def auto_setup_image_is_rejected():
 TESTS = [
     shards_are_512_everywhere, company_runs_three_of_each, compose_runs_all_services_in_one,
     every_service_has_a_disruption_budget, every_service_is_spread_over_nodes, every_container_has_resources,
-    connections_fit_postgres, namespaces_match_compose, password_comes_from_existing_secret, web_ui_is_closed,
+    connections_fit_postgres, database_connections_give_up, namespaces_match_compose, password_comes_from_existing_secret, web_ui_is_closed,
     auto_setup_image_is_rejected,
 ]
 failed = 0
@@ -734,6 +743,8 @@ diagnose() {
       grep -vE '"msg":"(Quota changed|TrailerToContextMetadataInterceptor)' | tail -n 15 | cut -c 1-600
   done
   k exec client -- tail -n 20 /tmp/flow.err
+  echo "--- 다시 보낸 시작 요청의 이유와 횟수"
+  k exec client -- awk '$3 == "retry" {$1 = $2 = $3 = ""; n[$0]++} END {for (why in n) print n[why] "번" why}' /tmp/flow.log | cut -c 1-300
 }
 kind_tests() {
   scenario kind_starts kind_shards_are_512 kind_namespaces_exist kind_web_is_unreachable kind_services_are_on_three_nodes \
