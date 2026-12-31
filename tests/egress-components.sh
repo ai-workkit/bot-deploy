@@ -83,17 +83,17 @@ as_runtime_role() {
     "host=runtime-pg-rw hostaddr=127.0.0.1 user=$1 dbname=runtime sslmode=verify-full sslrootcert=/controller/certificates/server-ca.crt" \
     -c "SELECT current_user || '|' || rolconnlimit FROM pg_roles WHERE rolname = current_user"
 }
-for role in bot_gateway bot_dispatcher bot_worker bot_publisher bot_budget_api; do
+for role in bot_gateway bot_dispatcher bot_worker bot_publisher bot_budget_api bot_external_worker; do
   password=$(k get secret "${role//_/-}-db" -o jsonpath='{.data.password}' | base64 -d)
   [ -n "$password" ] || die "$role 비밀번호가 없음"
   [ "$(as_runtime_role "$role" "$password")" = "$role|4" ] || die "$role 접속과 접속 상한"
-  for other in bot_gateway bot_dispatcher bot_worker bot_publisher bot_budget_api; do
+  for other in bot_gateway bot_dispatcher bot_worker bot_publisher bot_budget_api bot_external_worker; do
     [ "$other" != "$role" ] || continue
     out=$(as_runtime_role "$other" "$password" 2>&1) && die "$role의 비밀번호로 $other에 접속됨"
     grep -q 'password authentication failed' <<<"$out" || die "$other가 다른 이유로 실패: $out"
   done
 done
-echo "ok bot-runtime의 다섯 역할이 자기 비밀번호로만 접속됨"
+echo "ok bot-runtime의 여섯 역할이 자기 비밀번호로만 접속됨"
 members="SELECT count(*) FROM pg_auth_members JOIN pg_roles r ON r.oid = member WHERE rolname = 'ontology_sync'"
 [ "$(k exec ontology-pg-1 -c postgres -- psql -XAtq -d postgres -c "$members")" = 13 ] || die "ontology_sync의 출처 역할"
 echo "ok 서비스 역할이 만들어지고 verify-full로 접속됨"

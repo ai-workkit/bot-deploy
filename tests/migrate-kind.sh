@@ -62,7 +62,7 @@ kind_cluster_ready() {
     yq '(select(.kind == "Deployment") | .spec.template.spec.containers[0].image) = strenv(image)' \
     "$fixtures/postgres.yaml" | k apply -f - || return 1
   k rollout status deploy/runtime-pg --timeout=180s &&
-    sql 'CREATE ROLE bot_approval' && sql 'CREATE ROLE bot_runtime' && sql 'CREATE ROLE bot_gateway' && sql 'CREATE ROLE bot_dispatcher' && sql 'CREATE ROLE bot_worker' && sql 'CREATE ROLE bot_publisher' && sql 'CREATE ROLE bot_budget_api' # 운영에서는 DatabaseRole이 만듦
+    sql 'CREATE ROLE bot_approval' && sql 'CREATE ROLE bot_runtime' && sql 'CREATE ROLE bot_gateway' && sql 'CREATE ROLE bot_dispatcher' && sql 'CREATE ROLE bot_worker' && sql 'CREATE ROLE bot_publisher' && sql 'CREATE ROLE bot_budget_api' && sql 'CREATE ROLE bot_external_worker' # 운영에서는 DatabaseRole이 만듦
 }
 
 # deploy <v1|v2>

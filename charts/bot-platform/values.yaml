@@ -125,7 +125,7 @@ postgres:
     # 풀마다 파드를 모두 합친 서버 연결의 상한. rw는 주 서버, ro는 대기
     serverConnections:
       runtime:
-        rw: 20
+        rw: 24
       ontology:
         rw: 10
         ro: 20
@@ -136,12 +136,13 @@ postgres:
       bot_approval: {}
       # 옛 공용 역할. 언제 지우는지: docs/design/roles.md 「bot_runtime에서 옮기기」
       bot_runtime: {}
-      # bot-runtime의 프로세스마다 하나. bot_budget_api는 예산 API이고 서비스는 아직 없음. connectionLimit은 sql/roles/create/runtime.sql의 값과 같음
+      # bot-runtime의 프로세스마다 하나. bot_budget_api는 예산 API, bot_external_worker는 웹 페이지를 여는 전용 워커(화면 QA)이고 서비스는 아직 없음. connectionLimit은 sql/roles/create/runtime.sql의 값과 같음
       bot_gateway: {connectionLimit: 4}
       bot_dispatcher: {connectionLimit: 4}
       bot_worker: {connectionLimit: 4}
       bot_publisher: {connectionLimit: 4}
       bot_budget_api: {connectionLimit: 4}
+      bot_external_worker: {connectionLimit: 4}
     ontology:
       ontology_analyst: {}
       ontology_api: {}

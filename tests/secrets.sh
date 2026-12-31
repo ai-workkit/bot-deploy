@@ -517,7 +517,7 @@ malformed_env_is_rejected() {
 # 큰따옴표 안에 들어가는 비밀번호는 큰따옴표와 역슬래시를 거부하고 값을 출력하지 않음
 quote_and_backslash_are_rejected() {
   local var value ref
-  [ "$(wc -w <<<"$quoted_vars")" -eq 12 ] || { echo "대상이 12개가 아님: $quoted_vars"; return 1; }
+  [ "$(wc -w <<<"$quoted_vars")" -eq 13 ] || { echo "대상이 13개가 아님: $quoted_vars"; return 1; }
   for var in $quoted_vars; do
     for value in 'leak"me' 'leak\me'; do
       rm -rf "$tmp/out" "$tmp/apply.args"

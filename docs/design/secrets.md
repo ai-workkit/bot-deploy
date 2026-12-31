@@ -36,6 +36,7 @@
 | `BOT_WORKER_DB_PASSWORD` | `bot-worker-db` / `password` | 위와 같음 |
 | `BOT_PUBLISHER_DB_PASSWORD` | `bot-publisher-db` / `password` | 위와 같음 |
 | `BOT_BUDGET_API_DB_PASSWORD` | `bot-budget-api-db` / `password` | 위와 같음 |
+| `BOT_EXTERNAL_WORKER_DB_PASSWORD` | `bot-external-worker-db` / `password` | 위와 같음 |
 | `ONTOLOGY_ANALYST_DB_PASSWORD` | `ontology-analyst-db` / `password` | 위와 같음 |
 | `ONTOLOGY_API_DB_PASSWORD` | `ontology-api-db` / `password` | 위와 같음 |
 | `ONTOLOGY_DERIVE_DB_PASSWORD` | `ontology-derive-db` / `password` | 위와 같음 |
