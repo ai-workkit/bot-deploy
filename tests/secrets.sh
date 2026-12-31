@@ -162,21 +162,46 @@ k8s_and_files_hold_same_keys() {
   [ "$(yq -N -r '.metadata.namespace' "$tmp/apply.yaml" | sort -u)" = bot-platform ]
 }
 
-# 로컬 쿠버네티스의 SeaweedFS에만 백업 버킷만 쓰는 계정이 더 있음
+# 로컬 쿠버네티스의 SeaweedFS에만 액션 기록과 Postgres 백업의 계정이 더 있음. 다른 대상은 저장소가 밖에 있음
 k8s_s3_config_adds_backup_account() {
   generate && secrets k8s --context fake --env "$tmp/good.env" >/dev/null || return 1
   yq -r 'select(.metadata.name == "langfuse-s3") | .data.seaweedfs_s3_config' "$tmp/apply.yaml" |
     base64 -d >"$tmp/k8s-s3.json"
-  AK=$(value POSTGRES_BACKUP_S3_ACCESS_KEY) SK=$(value POSTGRES_BACKUP_S3_SECRET_KEY) python3 -c '
+  AK=$(value POSTGRES_BACKUP_S3_ACCESS_KEY) SK=$(value POSTGRES_BACKUP_S3_SECRET_KEY) python3 - \
+    "$tmp/out/langfuse-s3/seaweedfs_s3_config" "$tmp/k8s-s3.json" "$tmp/out" <<'PY'
 import json, os, sys
-files, k8s = (json.load(open(p))["identities"] for p in sys.argv[1:])
-assert k8s[:-1] == files, k8s
-assert k8s[-1] == {
+
+files, k8s = (json.load(open(p)) for p in sys.argv[1:3])
+shared = len(files["identities"])
+assert k8s["identities"][:shared] == files["identities"], "다른 대상의 계정이 바뀜"
+assert k8s["policies"][:len(files["policies"])] == files["policies"]
+*journals, backup = k8s["identities"][shared:]
+assert backup == {
     "name": "postgres-backup",
     "credentials": [{"accessKey": os.environ["AK"], "secretKey": os.environ["SK"]}],
     "actions": [f"{a}:postgres-backup" for a in ("Read", "Write", "List", "Tagging")],
 }
-' "$tmp/out/langfuse-s3/seaweedfs_s3_config" "$tmp/k8s-s3.json"
+
+# 액션 기록의 계정 셋. 권한은 ontology의 docs/design/worm-export.md 「권한」의 표
+worm, body = "arn:aws:s3:::action-log-worm", "arn:aws:s3:::action-log-body"
+listing = [(["s3:ListBucketVersions"], [worm]), (["s3:ListBucket"], [worm + "/action-log/*"])]
+want = {
+    "action-log-s3-export": [*listing, (["s3:GetObjectVersion", "s3:GetObjectRetention", "s3:PutObject",
+                                         "s3:PutObjectRetention"], [worm + "/action-log/*"])],
+    "action-log-s3-verify": [*listing, (["s3:GetObjectVersion", "s3:GetObjectRetention"], [worm + "/action-log/*"])],
+    "action-log-s3-backup": [(["s3:GetBucketVersioning"], [body]), (["s3:ListBucket"], [body, body + "/action-body/*"]),
+                             (["s3:PutObject", "s3:DeleteObject"], [body + "/action-body/*"])],
+}
+assert [a["name"] for a in journals] == list(want), "계정 목록이 다름"
+policies = {p["name"]: json.loads(p["content"]) for p in k8s["policies"][len(files["policies"]):]}
+assert list(policies) == list(want), list(policies)
+for account in journals:
+    name = account["name"]
+    key, secret = (open(f"{sys.argv[3]}/{name}/{k}").read() for k in ("access-key", "secret-key"))
+    assert account == {"name": name, "credentials": [{"accessKey": key, "secretKey": secret}], "policyNames": [name]}, name
+    got = [(s["Effect"], s["Action"], s["Resource"]) for s in policies[name]["Statement"]]
+    assert got == [("Allow", *s) for s in want[name]], got
+PY
 }
 
 external_and_k8s_hold_same_keys() {
@@ -559,7 +584,7 @@ malformed_env_is_rejected() {
 # 큰따옴표 안에 들어가는 비밀번호는 큰따옴표와 역슬래시를 거부하고 값을 출력하지 않음
 quote_and_backslash_are_rejected() {
   local var value ref
-  [ "$(wc -w <<<"$quoted_vars")" -eq 13 ] || { echo "대상이 13개가 아님: $quoted_vars"; return 1; }
+  [ "$(wc -w <<<"$quoted_vars")" -eq 15 ] || { echo "대상이 15개가 아님: $quoted_vars"; return 1; }
   for var in $quoted_vars; do
     for value in 'leak"me' 'leak\me'; do
       rm -rf "$tmp/out" "$tmp/apply.args"

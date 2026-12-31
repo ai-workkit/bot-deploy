@@ -14,9 +14,11 @@
 | `runtime` | `bot_budget_api` | 예산 API(`cmd/budget-api`, ai-workkit/bot-runtime#41). 역할만 있고 서비스는 배포하지 않음 | |
 | `runtime` | `bot_external_worker` | 웹 페이지를 여는 전용 워커(화면 QA, ai-workkit/bot-runtime#40). 역할만 있고 서비스는 배포하지 않음 | 접속과 스키마 `USAGE`까지. bot-runtime이 줄 것은 `slot_renew`의 `EXECUTE` 하나이고 표 권한은 없음 |
 | `runtime` | `bot_runtime` | 옛 공용 역할. 새 서비스는 쓰지 않음([옮기기](#bot_runtime에서-옮기기)) | 접속과 스키마 `USAGE`까지 |
-| `ontology` | `ontology_api` | 온톨로지 API | 표 권한은 ontology 저장소의 마이그레이션이 가짐. 아래 셋도 같음 |
+| `ontology` | `ontology_api` | 온톨로지 API | 표 권한은 ontology 저장소의 마이그레이션이 가짐. 아래 다섯도 같음 |
 | `ontology` | `ontology_derive` | 파생 작업 | |
 | `ontology` | `ontology_analyst` | 사람의 조회 | |
+| `ontology` | `ontology_export` | 액션 기록의 일일 내보내기(`action-log worker export`). 역할만 있고 서비스는 배포하지 않음 | 받을 것은 연쇄 표 둘의 읽기([원본](https://github.com/ai-workkit/ontology/blob/main/docs/design/worm-export.md#권한)). 본문은 읽지 못함 |
+| `ontology` | `ontology_backup` | 액션 본문의 백업(`action-log worker backup`). 위와 같음 | 받을 것은 액션 기록과 본문 표의 읽기, `action_body`의 실행 |
 | `ontology` | `ontology_sync` | 수집기 | 자기 권한 없음. `SET LOCAL ROLE ontology_sync_<출처>`로 출처 하나를 골라 씀 |
 | `ontology` | `ontology_sync_<출처>` 13개 | 로그인하지 않음 | 출처가 소유한 열의 쓰기 |
 | `ontology` | `action_audit` | 로그인하지 않음 | 액션 기록 표의 쓰기를 pgAudit이 남기는 기준([감사 로그](postgres.md#감사-로그)). 구성원이 없음 |
@@ -80,7 +82,7 @@
 
 ## 이미 설치한 환경에 역할 더하기
 
-`bot_budget_api`처럼 뒤에 더한 역할도 순서는 같음. 다른 역할의 접속, 비밀번호, 권한은 바뀌지 않음
+`bot_budget_api`처럼 뒤에 더한 역할도 순서는 같음. `ontology_export`와 `ontology_backup`은 `ontology-pg`와 ontology의 마이그레이션으로 읽음. 다른 역할의 접속, 비밀번호, 권한은 바뀌지 않음
 
 1. C는 새 비밀값 이름(`BOT_BUDGET_API_DB_PASSWORD`, `BOT_EXTERNAL_WORKER_DB_PASSWORD`)을 `.env`에 더해 [비밀값](secrets.md)을 다시 만듦. 없으면 `local/secrets.sh`가 이름을 알리고 멈춤. A는 CNPG가 Secret `bot-budget-api-db`, `bot-external-worker-db`를 만듦. B는 운영 팀이 [같은 SQL](#역할을-만드는-곳)을 새 변수까지 넣어 다시 실행
 2. 역할이 든 차트나 Compose를 배포. C는 `runtime-pg`와 `pgbouncer`가 다시 생성돼 그동안 접속이 끊김

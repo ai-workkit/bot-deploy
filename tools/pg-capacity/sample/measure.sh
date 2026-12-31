@@ -28,7 +28,7 @@ docker exec -i "$name" bash -euo pipefail <<'IN' >"$out/measure.log"
 export PGDATA=/tmp/data PGHOST=/tmp
 initdb -U postgres -A trust -E UTF8 --locale=C >/dev/null
 pg_ctl -w -o "-c listen_addresses= -c unix_socket_directories=/tmp -c max_wal_size=8GB -c autovacuum=off" -l /tmp/log start >/dev/null
-for role in runtime bot_approval bot_runtime bot_gateway bot_dispatcher bot_worker bot_publisher bot_budget_api bot_external_worker ontology ontology_analyst ontology_api ontology_derive ontology_sync; do
+for role in runtime bot_approval bot_runtime bot_gateway bot_dispatcher bot_worker bot_publisher bot_budget_api bot_external_worker ontology ontology_analyst ontology_api ontology_derive ontology_sync ontology_export ontology_backup; do
   export "PASSWORD_$role=unused"
 done
 for db in runtime ontology; do

@@ -2,8 +2,8 @@
 -- 표와 열의 GRANT는 ontology 저장소의 마이그레이션이 가짐
 REVOKE ALL ON DATABASE ontology FROM PUBLIC;
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
-GRANT CONNECT ON DATABASE ontology TO ontology_analyst, ontology_api, ontology_derive, ontology_sync;
-GRANT USAGE ON SCHEMA public TO ontology_analyst, ontology_api, ontology_derive, ontology_sync,
+GRANT CONNECT ON DATABASE ontology TO ontology_analyst, ontology_api, ontology_derive, ontology_sync, ontology_export, ontology_backup;
+GRANT USAGE ON SCHEMA public TO ontology_analyst, ontology_api, ontology_derive, ontology_sync, ontology_export, ontology_backup,
     ontology_sync_alert, ontology_sync_botdef, ontology_sync_botrun, ontology_sync_catalog, ontology_sync_deploy,
     ontology_sync_doc, ontology_sync_doc_extract, ontology_sync_github, ontology_sync_idp, ontology_sync_incident,
     ontology_sync_issue, ontology_sync_ops_board, ontology_sync_slack;

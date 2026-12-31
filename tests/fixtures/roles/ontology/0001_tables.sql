@@ -71,15 +71,15 @@ REVOKE ALL ON FUNCTION append_action(), project_proposal_status(), erase_action(
 GRANT SELECT, INSERT ON obj_proposal, obj_approval, obj_execution, obj_outcome, proposal_event TO ontology_api;
 -- 실수로 준 권한. sql/roles가 거둬야 함
 GRANT UPDATE, DELETE, TRUNCATE ON obj_proposal, obj_approval, obj_execution, obj_outcome, proposal_event,
-    action_ref, action_log, action_log_head TO PUBLIC, ontology_analyst, ontology_api, ontology_derive, ontology_sync;
+    action_ref, action_log, action_log_head TO PUBLIC, ontology_analyst, ontology_api, ontology_derive, ontology_sync, ontology_export, ontology_backup;
 GRANT SELECT, UPDATE (note) ON obj_proposal, obj_approval, obj_execution, obj_outcome, proposal_event,
     action_ref, action_log, action_log_head TO ontology_sync_github;
 GRANT UPDATE, DELETE, TRUNCATE ON obj_proposal_history, obj_approval_history, obj_execution_history, obj_outcome_history
-    TO PUBLIC, ontology_analyst, ontology_api, ontology_derive, ontology_sync;
+    TO PUBLIC, ontology_analyst, ontology_api, ontology_derive, ontology_sync, ontology_export, ontology_backup;
 GRANT SELECT, UPDATE (note) ON obj_proposal_history, obj_approval_history, obj_execution_history, obj_outcome_history
     TO ontology_sync_github;
 -- 파티션 이름으로 바로 고치는 길도 열어 둠
-GRANT USAGE ON SCHEMA monthly TO ontology_analyst, ontology_api, ontology_derive, ontology_sync, ontology_sync_github;
+GRANT USAGE ON SCHEMA monthly TO ontology_analyst, ontology_api, ontology_derive, ontology_sync, ontology_export, ontology_backup, ontology_sync_github;
 GRANT SELECT, UPDATE, DELETE, TRUNCATE ON monthly.obj_proposal_history_default, monthly.obj_approval_history_default,
     monthly.obj_execution_history_default, monthly.obj_outcome_history_default
-    TO PUBLIC, ontology_analyst, ontology_api, ontology_derive, ontology_sync, ontology_sync_github;
+    TO PUBLIC, ontology_analyst, ontology_api, ontology_derive, ontology_sync, ontology_export, ontology_backup, ontology_sync_github;

@@ -357,6 +357,20 @@ public_is_revoked() {
     admin "$1" -c 'DROP ROLE outsider'
 }
 
+# 표 권한은 ontology 저장소의 마이그레이션이 줌. 여기서 만든 역할은 접속만 되고, 둘은 서로의 비밀번호로 접속하지 못함
+action_log_roles_only_connect() {
+  local role other
+  for role in ontology_export ontology_backup; do
+    [ "$role" = ontology_export ] && other=ontology_backup || other=ontology_export
+    is "$role" "$(as "$role" 'SELECT current_user')" && denied "$role" 'SELECT * FROM service' &&
+      denied "$role" 'SELECT * FROM action_log' && denied "$role" 'CREATE TABLE x ()' &&
+      denied "$role" 'SET ROLE ontology' && denied "$role" 'SET ROLE ontology_sync_github' &&
+      refuses 'password authentication failed' dc exec -T -e PGPASSWORD="$(password_of "$other")" ontology-pg \
+        psql -XAtq -d "user=$role host=ontology-pg-rw dbname=ontology sslmode=verify-full sslrootcert=$ca connect_timeout=5" \
+        -c 'SELECT 1' || return 1
+  done
+}
+
 sync_writes_only_its_columns() {
   as ontology_sync 'SET ROLE ontology_sync_github' "INSERT INTO service (id, name) VALUES ('s1', 'a')" "UPDATE service SET name = 'b'" &&
     is b "$(as ontology_api 'SELECT name FROM service')" &&
@@ -392,7 +406,7 @@ action_journal_is_append_only() {
     as ontology_api "INSERT INTO $table VALUES (1, 'approved')" || return 1
   done
   for table in "${action_tables[@]}"; do
-    for role in ontology_api ontology_derive ontology_analyst ontology_sync; do
+    for role in ontology_api ontology_derive ontology_analyst ontology_sync ontology_export ontology_backup; do
       denied "$role" "UPDATE $table SET note = 'x'" && denied "$role" "DELETE FROM $table" &&
         denied "$role" "TRUNCATE $table" || return 1
     done
@@ -400,7 +414,7 @@ action_journal_is_append_only() {
   done
   # 부모 표에서 거둔 권한은 파티션에 내려가지 않음
   for table in "${action_histories[@]}"; do
-    for role in ontology_api ontology_derive ontology_analyst ontology_sync; do
+    for role in ontology_api ontology_derive ontology_analyst ontology_sync ontology_export ontology_backup; do
       denied "$role" "UPDATE monthly.${table}_default SET note = 'x'" && denied "$role" "DELETE FROM monthly.${table}_default" &&
         denied "$role" "TRUNCATE monthly.${table}_default" || return 1
     done
@@ -622,7 +636,7 @@ run roles_match_everywhere runtime_processes_have_their_own_roles runtime_role_c
   compose_starts migrate_rejects_unverified_server grants_run_before_first_migration \
   missing_decision_column_fails_migrate migrations_apply_grants \
   missing_action_table_fails_migrate bot_approval_works \
-  bot_approval_cannot_delete_or_ddl other_service_cannot_write other_database_is_closed sync_writes_only_its_columns \
+  bot_approval_cannot_delete_or_ddl other_service_cannot_write other_database_is_closed action_log_roles_only_connect sync_writes_only_its_columns \
   action_journal_is_append_only action_journal_functions_still_work action_journal_writes_are_audited \
   plaintext_is_refused client_refuses_unverified_server pgbouncer_requires_tls_and_service_role runtime_roles_reject_each_others_password runtime_roles_are_capped password_change_applies_on_deploy app_plants_functions \
   emergency_expires_and_is_recorded emergency_is_revoked_on_interrupt emergency_is_revoked_while_issuing \

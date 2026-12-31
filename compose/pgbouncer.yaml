@@ -38,6 +38,8 @@ services:
       - {source: ontology-api-db-password, target: role-ontology_api}
       - {source: ontology-derive-db-password, target: role-ontology_derive}
       - {source: ontology-sync-db-password, target: role-ontology_sync}
+      - {source: ontology-export-db-password, target: role-ontology_export}
+      - {source: ontology-backup-db-password, target: role-ontology_backup}
       - runtime-pg-server-tls-ca
       - ontology-pg-server-tls-ca
       - pgbouncer-tls-crt

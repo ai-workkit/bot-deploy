@@ -215,7 +215,7 @@ services:
       <<: *environment
       PG_ROLE: ontology
       PG_DATABASES: ontology
-      PG_SERVICE_ROLES: ontology_analyst,ontology_api,ontology_derive,ontology_sync
+      PG_SERVICE_ROLES: ontology_analyst,ontology_api,ontology_derive,ontology_sync,ontology_export,ontology_backup
       PG_INIT: ${PG_INIT:?}
     command:
       - -clisten_addresses=*
@@ -255,7 +255,7 @@ services:
 
   ontology-pg-roles:
     <<: *roles
-    labels: {bot-platform.config: "9a6d4e36e21c"}
+    labels: {bot-platform.config: "6a52778d357a"}
     environment: {PG_ROLE: ontology}
     configs:
       - {source: postgres-roles, target: /usr/local/bin/bot-postgres-roles}
@@ -270,6 +270,8 @@ services:
       - {source: ontology-api-db-password, target: role-ontology_api}
       - {source: ontology-derive-db-password, target: role-ontology_derive}
       - {source: ontology-sync-db-password, target: role-ontology_sync}
+      - {source: ontology-export-db-password, target: role-ontology_export}
+      - {source: ontology-backup-db-password, target: role-ontology_backup}
     volumes: ["ontology-pg-socket:/var/run/postgresql"]
     depends_on:
       ontology-pg: {condition: service_healthy}
@@ -502,6 +504,10 @@ secrets:
     file: ${BOT_SECRETS_DIR:?}/ontology-derive-db/password
   ontology-sync-db-password:
     file: ${BOT_SECRETS_DIR:?}/ontology-sync-db/password
+  ontology-export-db-password:
+    file: ${BOT_SECRETS_DIR:?}/ontology-export-db/password
+  ontology-backup-db-password:
+    file: ${BOT_SECRETS_DIR:?}/ontology-backup-db/password
   runtime-pg-server-tls-crt:
     file: ${BOT_SECRETS_DIR:?}/runtime-pg-server-tls/tls.crt
   runtime-pg-server-tls-key:
