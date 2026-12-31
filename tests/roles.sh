@@ -275,10 +275,10 @@ archives() {
   [ "$(admin "$1" -c "SELECT last_archived_time > coalesce(last_failed_time, '-infinity') FROM pg_stat_archiver" 2>/dev/null)" = t ]
 }
 
-# migrate <DB> <서비스> <호스트> <sslmode>
+# migrate <DB> <서비스> <호스트> <sslmode> [마이그레이션 폴더]
 migrate() {
   docker run --rm --network "${project}_data" --user 0:0 --entrypoint /bot-migrate \
-    -v "$tmp/bot-migrate:/bot-migrate:ro" -v "$PWD/tests/fixtures/roles/$1:/migrations:ro" \
+    -v "$tmp/bot-migrate:/bot-migrate:ro" -v "${5:-$PWD/tests/fixtures/roles/$1}:/migrations:ro" \
     -v "$tmp/secrets/$1-pg-app/password:/run/password:ro" -v "$tmp/secrets/ca.crt:/run/ca.crt:ro" \
     -e MIGRATE_SERVICE="$2" -e MIGRATE_RELEASE=test -e MIGRATE_PASSWORD_FILE=/run/password -e PGHOST="$3" -e PGPORT=5432 \
     -e PGDATABASE="$1" -e PGUSER="$1" -e PGSSLMODE="$4" -e PGSSLROOTCERT=/run/ca.crt "$postgres_image" up
@@ -294,6 +294,18 @@ grants_run_before_first_migration() {
   is t "$(admin ontology -c "SELECT to_regclass('bot_migrate.history') IS NULL")" &&
     { echo 'SET ROLE ontology;' && cat sql/roles/ontology.sql; } | admin ontology -f -
 }
+# 결정 열이 없는 옛 bot-approval 이미지를 새 권한 SQL로 배포. 앞 파일은 적용된 채로 남고 권한은 바뀌지 않음
+missing_decision_column_fails_migrate() {
+  local grants before
+  grants="SELECT string_agg(relname || relacl::text, ' ' ORDER BY relname) FROM pg_class WHERE relname LIKE 'approval%s'"
+  mkdir -p "$tmp/old-approval" && cp tests/fixtures/roles/runtime/0001_approval.sql "$tmp/old-approval" &&
+    refuses '역할 권한: ERROR: column "rejected_role" of relation "approval_proposals" does not exist (SQLSTATE 42703)' \
+      migrate runtime bot-approval runtime-pg-rw verify-full "$tmp/old-approval" &&
+    is 1 "$(admin runtime -c 'SELECT max(version) FROM bot_migrate.history')" || return 1
+  before=$(admin runtime -c "$grants") && [ -n "$before" ] &&
+    refuses 'SQLSTATE 42703' migrate runtime bot-approval runtime-pg-rw verify-full "$tmp/old-approval" &&
+    is "$before" "$(admin runtime -c "$grants")"
+}
 migrations_apply_grants() {
   migrate runtime bot-approval runtime-pg-rw verify-full && migrate ontology ontology ontology-pg-rw verify-full &&
     # 적용할 파일이 없는 배포도 권한을 다시 맞춤
@@ -305,13 +317,16 @@ migrations_apply_grants() {
 proposal="INSERT INTO approval_proposals (id, expires_at, required, card_sha256, content_sha256) VALUES"
 bot_approval_works() {
   as bot_approval "$proposal ('p1', 1, 1, 'a', 'b')" "INSERT INTO approval_approvers VALUES ('p1', 'alice')" \
-    "UPDATE approval_proposals SET rejected_by = 'x', rejected_at = now(), claimed_at = now(), finished_at = now(), run_err = 'e'" &&
+    "UPDATE approval_proposals SET rejected_by = 'x', rejected_at = now(), claimed_at = now(), finished_at = now(), run_err = 'e'" \
+    "UPDATE approval_proposals SET rejected_role = 'owner', delivery_failed_at = 1, decisions_done = 1, decision_refusal = 'r'" &&
     is '1|1' "$(as bot_approval 'SELECT (SELECT count(*) FROM approval_proposals), (SELECT count(*) FROM approval_approvers)')"
 }
 bot_approval_cannot_delete_or_ddl() {
   local sql
   for sql in 'DELETE FROM approval_proposals' 'DELETE FROM approval_approvers' 'TRUNCATE approval_approvers' \
-    'UPDATE approval_proposals SET required = 0' "UPDATE approval_approvers SET approver = 'bob'" \
+    'UPDATE approval_proposals SET required = 0' 'UPDATE approval_proposals SET expires_at = 9' \
+    "UPDATE approval_proposals SET content_sha256 = 'x'" "UPDATE approval_approvers SET approver = 'bob'" \
+    "UPDATE approval_approvers SET role_at_decision = 'owner'" \
     'CREATE TABLE extra ()' 'CREATE TEMP TABLE extra ()' 'CREATE SCHEMA extra' 'SET ROLE runtime' 'SET ROLE bot_runtime'; do
     denied bot_approval "$sql" || return 1
   done
@@ -605,7 +620,8 @@ make_secrets "$tmp" || exit 2
 printf '%s\n' "BOT_SECRETS_DIR=$tmp/secrets" PG_INIT=allow POSTGRES_BACKUP_ENDPOINT_URL=none >"$tmp/test.env"
 run roles_match_everywhere runtime_processes_have_their_own_roles runtime_role_connections_fit database_roles_are_unprivileged chart_rejects_role_attributes migrate_job_verifies_server \
   pgbouncer_verifies_servers emergency_rejects_bad_requests superuser_psql_forms_are_found superuser_commands_pin_search_path \
-  compose_starts migrate_rejects_unverified_server grants_run_before_first_migration migrations_apply_grants \
+  compose_starts migrate_rejects_unverified_server grants_run_before_first_migration \
+  missing_decision_column_fails_migrate migrations_apply_grants \
   missing_action_table_fails_migrate bot_approval_works \
   bot_approval_cannot_delete_or_ddl other_service_cannot_write other_database_is_closed sync_writes_only_its_columns \
   action_journal_is_append_only action_journal_functions_still_work action_journal_writes_are_audited \
