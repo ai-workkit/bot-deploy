@@ -479,7 +479,7 @@ bot-runtime의 워커는 아직 지표를 내지 않아 SDK 패널은 비어 있
 
 ### 발화 기록
 
-`tests/temporal-monitor.sh live`가 PR마다 CI의 Compose에서 경보를 울림. 2026-12-25의 [실행](https://github.com/ai-workkit/bot-deploy/actions/runs/51730398718)
+`tests/temporal-monitor.sh live`가 PR마다 CI의 Compose에서 경보를 울림. 위 넷은 2026-12-25의 [실행](https://github.com/ai-workkit/bot-deploy/actions/runs/51730398718), 아래 넷은 2026-12-31 로컬(맥의 Docker)에서 같은 스크립트로 함
 
 | 경보 | 한 일 | 결과 |
 |---|---|---|
@@ -487,8 +487,14 @@ bot-runtime의 워커는 아직 지표를 내지 않아 SDK 패널은 비어 있
 | `TemporalWorkflowFailuresHigh` | `core` 큐의 실행 셋 가운데 둘이 실패하거나 시간 초과 | 울림 |
 | `TemporalFrontendErrorsHigh` | `temporal-pg`를 멈춤 | 7분 20초 뒤 울림 |
 | `TemporalServiceMissing` | Temporal 서버를 멈춤 | 네 서비스 모두 5분 16초 안에 울림 |
+| `TemporalActivityTasksNotPolled` | 워커 없는 `external-idle` 큐에 활동 3개를 둠 | 큐에 넣고 6분 45초 뒤 울림. 워커를 붙이면 풀림 |
+| `TemporalTaskQueueBacklogOld` | 20초 걸리는 활동 60개를 한 번에 하나씩 받는 워커에 줌(`external-slow`) | 큐에 넣고 11분 45초 뒤 울림 |
+| `TemporalPersistenceLatencyHigh` | `temporal-pg`의 커밋마다 0.1초를 더 기다리게 함(`commit_delay`) | p99가 100ms를 넘고 10분 뒤 울림 |
+| `TemporalShardWaitHigh` | 같은 때 한 shard에 놓인 실행 넷을 쉬지 않고 다시 돌림 | p99가 100ms를 넘고 15분 34초 뒤 `wait="io"`로 울림 |
 
-- 나머지 넷(`TemporalPersistenceLatencyHigh`, `TemporalShardWaitHigh`, `TemporalActivityTasksNotPolled`, `TemporalTaskQueueBacklogOld`)은 규칙 테스트에서만 울려 봄
+- 임계값과 이어져야 하는 시간은 운영과 같은 규칙 파일 그대로임
+- shard 대기는 부하를 한 shard에 몰아야 울림. 실행 하나의 활동을 한꺼번에 끝내면 앞선 워크플로 잠금에서 줄을 서 DB 쓰기 차례의 대기는 p95 1ms에 머묾
+- 느린 DB의 두 경보가 풀리는 시간은 재지 않음. 쉬지 않는 부하를 남긴 채 지연만 없애면 이 맥에서는 10분 뒤에도 풀리지 않음(p99 124~167ms)
 - 호출 등급 경보의 절차는 [런북](../runbooks/temporal/alerts.md)
 
 ## 버전 올리기

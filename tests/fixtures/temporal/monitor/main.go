@@ -1,5 +1,6 @@
 // monitor는 tests/temporal-monitor.sh가 경보를 울리는 데 쓰는 워커 겸 클라이언트다.
 // 큐 하나를 받으며 SDK 지표를 :9090/metrics에 내고, -load를 주면 성공, 실패, 시간 초과로 끝나는 워크플로를 계속 시작한다.
+// 나머지 플래그는 밀리는 큐를 하나씩 만든다.
 // 지표 설정은 docs/design/temporal.md 「워커가 맞출 것」의 예시이기도 하다.
 package main
 
@@ -13,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -26,24 +28,34 @@ import (
 	"go.temporal.io/sdk/workflow"
 )
 
+// options는 이 프로세스가 만들 상황이다. 빈 값이면 만들지 않는다.
+type options struct {
+	queue, abandon, abandonActivities, slow, repeat string
+	load                                            bool
+}
+
 func main() {
 	address := flag.String("address", "", "Temporal frontend 주소")
 	serverName := flag.String("server-name", "", "frontend 인증서의 이름")
 	tlsDir := flag.String("tls", "", "워커의 tls.crt, tls.key, ca.crt가 있는 폴더")
 	starterTLS := flag.String("starter-tls", "", "워크플로를 시작하는 쪽의 인증서 폴더")
 	namespace := flag.String("namespace", "", "이미 있는 네임스페이스")
-	queue := flag.String("queue", "", "이 워커가 받을 큐")
-	load := flag.Bool("load", false, "이 큐에 워크플로를 계속 시작")
-	abandon := flag.String("abandon", "", "받는 워커 없이 워크플로 3개를 남길 큐")
+	var o options
+	flag.StringVar(&o.queue, "queue", "", "이 워커가 받을 큐")
+	flag.BoolVar(&o.load, "load", false, "이 큐에 워크플로를 계속 시작")
+	flag.StringVar(&o.abandon, "abandon", "", "받는 워커 없이 워크플로 3개를 남길 큐")
+	flag.StringVar(&o.abandonActivities, "abandon-activities", "", "받는 워커 없이 활동 3개를 남길 큐")
+	flag.StringVar(&o.slow, "slow", "", "20초 걸리는 활동 60개를 한 번에 하나씩 처리할 큐")
+	flag.StringVar(&o.repeat, "repeat", "", "쉬지 않고 다시 시작할 워크플로 ID들. 쉼표로 나눔")
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, *address, *serverName, *tlsDir, *starterTLS, *namespace, *queue, *abandon, *load); err != nil {
+	if err := run(ctx, *address, *serverName, *tlsDir, *starterTLS, *namespace, o); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(ctx context.Context, address, serverName, tlsDir, starterTLS, namespace, queue, abandon string, load bool) error {
+func run(ctx context.Context, address, serverName, tlsDir, starterTLS, namespace string, o options) error {
 	tlsConfig, err := loadTLS(tlsDir, serverName)
 	if err != nil {
 		return err
@@ -73,20 +85,59 @@ func run(ctx context.Context, address, serverName, tlsDir, starterTLS, namespace
 	}
 	defer starter.Close()
 
-	w := worker.New(c, queue, worker.Options{})
+	w := worker.New(c, o.queue, worker.Options{})
 	w.RegisterWorkflowWithOptions(flow, workflow.RegisterOptions{Name: "flow"})
+	w.RegisterWorkflowWithOptions(fanOut, workflow.RegisterOptions{Name: "fan-out"})
 	w.RegisterActivityWithOptions(work, activity.RegisterOptions{Name: "work"})
+	w.RegisterActivityWithOptions(hold, activity.RegisterOptions{Name: "hold"})
 	if err := w.Start(); err != nil {
 		return err
 	}
 	defer w.Stop()
 
-	if abandon != "" {
+	fan := func(queue string, count int, each time.Duration) error {
+		_, err := starter.ExecuteWorkflow(ctx, client.StartWorkflowOptions{TaskQueue: o.queue}, "fan-out", queue, count, each)
+		return err
+	}
+	if o.abandonActivities != "" {
+		if err := fan(o.abandonActivities, 3, 0); err != nil {
+			return err
+		}
+	}
+	if o.slow != "" {
+		slow := worker.New(c, o.slow, worker.Options{MaxConcurrentActivityExecutionSize: 1, DisableWorkflowWorker: true})
+		slow.RegisterActivityWithOptions(hold, activity.RegisterOptions{Name: "hold"})
+		if err := slow.Start(); err != nil {
+			return err
+		}
+		defer slow.Stop()
+		if err := fan(o.slow, 60, 20*time.Second); err != nil {
+			return err
+		}
+	}
+	if o.abandon != "" {
 		for range 3 {
-			if _, err := starter.ExecuteWorkflow(ctx, client.StartWorkflowOptions{TaskQueue: abandon}, "flow", "ok"); err != nil {
+			if _, err := starter.ExecuteWorkflow(ctx, client.StartWorkflowOptions{TaskQueue: o.abandon}, "flow", "ok"); err != nil {
 				return err
 			}
 		}
+	}
+	for id := range strings.SplitSeq(o.repeat, ",") {
+		if id == "" {
+			continue
+		}
+		go func() {
+			for ctx.Err() == nil {
+				handle, err := starter.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: id, TaskQueue: o.queue}, "flow", "ok")
+				if err == nil {
+					err = handle.Get(ctx, nil)
+				}
+				if err != nil && ctx.Err() == nil {
+					log.Printf("%s: %v", id, err)
+					time.Sleep(time.Second)
+				}
+			}
+		}()
 	}
 	every := time.NewTicker(time.Second)
 	defer every.Stop()
@@ -96,12 +147,12 @@ func run(ctx context.Context, address, serverName, tlsDir, starterTLS, namespace
 			return nil
 		case <-every.C:
 		}
-		if !load {
+		if !o.load {
 			continue
 		}
 		for _, kind := range []string{"ok", "fail", "hang"} {
 			startCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			options := client.StartWorkflowOptions{TaskQueue: queue, WorkflowExecutionTimeout: 10 * time.Second}
+			options := client.StartWorkflowOptions{TaskQueue: o.queue, WorkflowExecutionTimeout: 10 * time.Second}
 			// 테스트가 DB를 멈추면 시작 요청이 실패함. 그 오류가 경보의 대상이라 계속 보냄
 			if _, err := starter.ExecuteWorkflow(startCtx, options, "flow", kind); err != nil {
 				log.Printf("시작 실패: %v", err)
@@ -121,6 +172,32 @@ func flow(ctx workflow.Context, kind string) error {
 		DisableEagerExecution: true,
 	})
 	return workflow.ExecuteActivity(ctx, "work", kind).Get(ctx, nil)
+}
+
+// fanOut은 활동 count개를 queue에 한꺼번에 넣고 모두 끝나기를 기다린다.
+func fanOut(ctx workflow.Context, queue string, count int, each time.Duration) error {
+	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
+		TaskQueue: queue, StartToCloseTimeout: time.Minute, DisableEagerExecution: true,
+	})
+	running := make([]workflow.Future, count)
+	for i := range running {
+		running[i] = workflow.ExecuteActivity(ctx, "hold", each)
+	}
+	for _, f := range running {
+		if err := f.Get(ctx, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func hold(ctx context.Context, each time.Duration) error {
+	select {
+	case <-time.After(each):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func work(_ context.Context, kind string) error {

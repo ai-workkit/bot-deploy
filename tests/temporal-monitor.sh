@@ -3,7 +3,7 @@
 # 사용법: tests/temporal-monitor.sh [static|live]
 #   인자 없음  전부
 #   static     규칙 테스트, Helm과 Compose와 대시보드의 대조. promtool이 없으면 docker로 돌림
-#   live       Compose로 Temporal과 Prometheus를 띄워 지표 이름을 보고, 워커 없는 큐와 DB·서버 중단으로 경보를 울림. 30분쯤 걸림
+#   live       Compose로 Temporal과 Prometheus를 띄워 지표 이름을 보고, 밀리는 큐와 느린 DB, DB·서버 중단으로 경보를 울림. 40분쯤 걸림
 # 만든 컨테이너와 볼륨은 끝날 때 지움. 이미지를 미리 넣은 곳은 PULL=never
 # 테스트 함수는 run이 이름으로 부름
 # shellcheck disable=SC2329
@@ -30,7 +30,7 @@ dc() {
 }
 image() { n=$1 yq '(.images[], .composeImages[]) | select(.name == strenv(n)) | .repository + ":" + .tag + "@" + .digest' versions.yaml; }
 cleanup() {
-  docker rm -fv "$project-load" "$project-late" >/dev/null 2>&1
+  docker rm -fv "$project-load" "$project-repeat" "$project-late" "$project-late-activities" >/dev/null 2>&1
   [ ! -f "$tmp/test.env" ] || dc down -v -t 1 --remove-orphans >/dev/null 2>&1
   # 리눅스에서는 컨테이너의 root가 비밀값 파일의 소유자를 바꿔 둠
   rm -rf "${tmp:?}" 2>/dev/null ||
@@ -339,7 +339,7 @@ starts() {
   printf '%s\n' "BOT_SECRETS_DIR=$tmp/secrets" PG_INIT=allow >"$tmp/test.env"
   dc up -d --wait --wait-timeout 300 --quiet-pull --pull "${PULL:-missing}" temporal-ui prometheus >"$tmp/up" 2>&1 ||
     { cat "$tmp/up"; dc logs --tail 40 temporal temporal-schema temporal-namespaces prometheus; return 1; }
-  client "$project-load" -queue core -load -abandon domain-docs-team
+  client "$project-load" -queue core -load -abandon domain-docs-team -abandon-activities external-idle -slow external-slow
 }
 
 # 규칙이 읽는 이름을 서버와 SDK가 실제로 내는지. service_errors는 서버 오류가 나야 생겨 뒤에서 봄
@@ -387,6 +387,30 @@ worker_cannot_query_prometheus() {
   until_ok 60 has 'up{job="temporal-sdk"} == 1'
 }
 
+# 커밋마다 DB가 0.1초를 더 기다림. 디스크가 느려진 것과 같은 자리에서 늦어지고 오류는 나지 않음
+pg_settings() {
+  local sql args=()
+  for sql in "$@" 'SELECT pg_reload_conf()'; do args+=(-c "$sql"); done
+  dc exec -T -u postgres temporal-pg psql -XAtq -v ON_ERROR_STOP=1 -d postgres "${args[@]}"
+}
+# 한 shard에 모인 실행 넷의 ID. 앞의 부하가 만든 것에서 고름
+same_shard_ids() {
+  dc exec -T -u postgres temporal-pg psql -XAtq -v ON_ERROR_STOP=1 -d temporal -c "SELECT array_to_string((array_agg(DISTINCT workflow_id))[1:4], ',')
+    FROM executions WHERE workflow_id ~ '^[0-9a-f-]{36}\$' GROUP BY shard_id HAVING count(DISTINCT workflow_id) >= 4 LIMIT 1" >"$tmp/ids" &&
+    [ -s "$tmp/ids" ]
+}
+# 뒤의 두 경보는 10분과 15분을 이어져야 해서 큐 경보를 기다리는 동안 함께 둠.
+# 넷을 쉬지 않고 다시 돌리면 그 shard의 DB 쓰기가 차례를 기다림
+database_gets_slow() {
+  query 'temporal:persistence:latency_p99_seconds'
+  query 'temporal:shard:wait_p95_seconds'
+  until_ok 600 same_shard_ids || return 1
+  pg_settings 'ALTER SYSTEM SET commit_delay = 100000' 'ALTER SYSTEM SET commit_siblings = 0' &&
+    client "$project-repeat" -queue agent -repeat "$(cat "$tmp/ids")" &&
+    until_ok 300 has 'temporal:persistence:latency_p99_seconds{store="default"} > 0.1' &&
+    slow_since=$SECONDS
+}
+
 # 서버가 큐를 내려 백로그가 줄어든 뒤에도 울림
 queue_without_worker_fires() {
   local since=$SECONDS
@@ -396,19 +420,44 @@ queue_without_worker_fires() {
   until_ok 420 firing TemporalWorkflowFailuresHigh 'bot_group="core"'
 }
 
-# 워커가 있는 큐와 떠 있는 서버에서는 울리지 않음
+activities_without_worker_fire() {
+  until_ok 600 firing TemporalActivityTasksNotPolled 'bot_group="external-idle"' ||
+    { query '{__name__=~"temporal:task_queue:.*",bot_group="external-idle"}'; return 1; }
+}
+
+# 워커가 계속 받는데 넣은 만큼 처리하지 못함
+slow_worker_fires_backlog() {
+  until_ok 600 firing TemporalTaskQueueBacklogOld 'bot_group="external-slow",task_type="Activity"' ||
+    { query '{__name__=~"temporal:task_queue:.*",bot_group="external-slow"}'; return 1; }
+}
+
+slow_database_fires_latency_and_shard_wait() {
+  local target
+  for target in 'TemporalPersistenceLatencyHigh store="default"' 'TemporalShardWaitHigh wait="io"'; do
+    until_ok 900 firing "${target% *}" "${target#* }" || { query '{__name__=~"temporal:(persistence|shard):.*"}'; return 1; }
+    echo "${target% *}: DB가 느려진 뒤 $((SECONDS - slow_since))초"
+  done
+  # 뒤 단계는 느리지 않은 DB에서 돌림
+  docker rm -f "$project-repeat" >/dev/null && pg_settings 'ALTER SYSTEM RESET commit_delay' 'ALTER SYSTEM RESET commit_siblings'
+}
+
+# 워커가 있는 큐와 떠 있는 서버에서는 울리지 않음. DB가 느려도 요청은 실패하지 않음
 healthy_parts_stay_quiet() {
   local name
-  for name in TemporalServiceMissing TemporalFrontendErrorsHigh TemporalRequestDenied TemporalActivityTasksNotPolled TemporalTaskQueueBacklogOld; do
+  for name in TemporalServiceMissing TemporalFrontendErrorsHigh TemporalRequestDenied; do
     lacks "ALERTS{alertname=\"$name\",alertstate=\"firing\"}" || { query "ALERTS{alertname=\"$name\"}"; return 1; }
   done
-  lacks 'ALERTS{alertname="TemporalWorkflowTasksNotPolled",alertstate="firing",bot_group!="domain-docs-team"}' ||
-    { query 'ALERTS{alertname="TemporalWorkflowTasksNotPolled"}'; return 1; }
+  for name in 'TemporalWorkflowTasksNotPolled domain-docs-team' 'TemporalActivityTasksNotPolled external-idle' \
+    'TemporalTaskQueueBacklogOld external-slow'; do
+    lacks "ALERTS{alertname=\"${name% *}\",alertstate=\"firing\",bot_group!=\"${name#* }\"}" ||
+      { query "ALERTS{alertname=\"${name% *}\"}"; return 1; }
+  done
 }
 
 worker_clears_the_queue_alert() {
-  client "$project-late" -queue domain-docs-team || return 1
-  until_ok 300 lacks 'ALERTS{alertname="TemporalWorkflowTasksNotPolled"}'
+  client "$project-late" -queue domain-docs-team && client "$project-late-activities" -queue external-idle || return 1
+  until_ok 300 lacks 'ALERTS{alertname="TemporalWorkflowTasksNotPolled"}' &&
+    until_ok 300 lacks 'ALERTS{alertname="TemporalActivityTasksNotPolled"}'
 }
 
 stopped_database_fires_frontend_errors() {
@@ -437,7 +486,8 @@ if [ "$mode" != live ]; then
 fi
 if [ "$mode" != static ]; then
   # 앞 단계의 상태를 뒤 단계가 씀
-  for t in starts metrics_are_exported worker_cannot_query_prometheus recorded_names_have_values queue_without_worker_fires \
+  for t in starts metrics_are_exported worker_cannot_query_prometheus recorded_names_have_values database_gets_slow \
+    queue_without_worker_fires activities_without_worker_fire slow_worker_fires_backlog slow_database_fires_latency_and_shard_wait \
     healthy_parts_stay_quiet worker_clears_the_queue_alert stopped_database_fires_frontend_errors stopped_server_fires_service_missing; do
     before=$failed
     run "$t"
