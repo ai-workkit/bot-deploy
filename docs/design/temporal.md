@@ -39,6 +39,34 @@
 - 조건: GitHub Actions 러너의 kind, 쿠버네티스 1.37.0, 워커 3대, 사내 레플리카 수에 자원과 디스크만 줄임. 실제 부하와 사내 스토리지에서는 달라짐
 - 서비스마다 파드 둘을 잇달아 축출하면 두 번째는 PDB가 거부하는 것도 같은 테스트가 확인
 
+### CI의 간헐 실패
+
+2026-12-25부터 12-29까지 kind 시나리오가 실패한 CI 로그를 읽어 나눔. 시나리오를 만들던 브랜치의 실행은 뺌.
+
+| 실패 | 실행 | 로그로 확인한 것 | 원인 |
+|---|---|---|---|
+| 기동 직후의 명령이 바로 거부됨 | [52008412269](https://github.com/ai-workkit/bot-deploy/actions/runs/52008412269) | `Frontend is not healthy yet`. 0.25초 뒤에 그 파드가 `Frontend is now healthy`를 남김 | 확인함. 아래 「준비 검사」 |
+| 기동 직후의 명령이 5초 안에 답을 받지 못함 | [51730398718](https://github.com/ai-workkit/bot-deploy/actions/runs/51730398718) [51752024545](https://github.com/ai-workkit/bot-deploy/actions/runs/51752024545) [51942356945](https://github.com/ai-workkit/bot-deploy/actions/runs/51942356945) [51995445801](https://github.com/ai-workkit/bot-deploy/actions/runs/51995445801) [52009396900](https://github.com/ai-workkit/bot-deploy/actions/runs/52009396900) [52072476369](https://github.com/ai-workkit/bot-deploy/actions/runs/52072476369) [52234888149](https://github.com/ai-workkit/bot-deploy/actions/runs/52234888149) [52502767968](https://github.com/ai-workkit/bot-deploy/actions/runs/52502767968) | TCP와 TLS는 됨. 여덟 가운데 다섯에 준비 시각이 남은 파드가 있고 모두 실패보다 7~28초 앞섬(명령은 실패 5초 전에 시작함). 어느 파드에 물었는지는 남지 않음 | 모름. 준비를 기다리는 것으로 없어진다고 볼 근거가 없음 |
+| 대기 노드를 비울 때 워크플로 넷 가운데 하나만 길게 멈춤 | [51789055115](https://github.com/ai-workkit/bot-deploy/actions/runs/51789055115) 65.2초, [51941758164](https://github.com/ai-workkit/bot-deploy/actions/runs/51941758164) 59.0초(통과) | 나머지 셋은 3.4초 이하 | 모름. matching의 long poll 기본값 1분과 길이가 비슷하나 확인하지 못함 |
+| 주 노드를 되돌린 뒤 Postgres가 420초 안에 준비되지 않음 | [51941758164](https://github.com/ai-workkit/bot-deploy/actions/runs/51941758164) | 옛 주 서버 `temporal-pg-1`이 돌아와 떠 있으나 7분 동안 준비되지 않음. Postgres 로그는 남지 않음 | 모름. 대기가 갈라지는 `cnpg-failover`의 실패(#163)와 같은지 다음 기록으로 확인 |
+| 주 노드를 비우는 동안 새 워크플로 하나의 완료를 받지 못함 | [52161265001](https://github.com/ai-workkit/bot-deploy/actions/runs/52161265001) | `context deadline exceeded` 1건. 시작 요청의 실패는 다시 보내므로 결과를 기다리던 호출의 실패임 | 모름 |
+
+준비 검사
+
+- 차트의 frontend 준비 검사는 포트가 열렸는지만 봄. 서버는 포트를 연 뒤 다른 서버 파드를 찾을 때까지 워크플로와 관리 요청을 `Unavailable`로 거부함(1.33.0의 `service/frontend/workflow_handler.go`, `common/rpc/interceptor/health.go`)
+- 테스트는 frontend 파드마다 `Frontend is now healthy`가 남은 뒤에 첫 명령을 보냄. 60초 안에 남지 않으면 실패. 명령이 실패하면 다시 보내지 않고 그대로 실패함
+- 운영에서도 파드가 뜰 때 같은 구간이 있음. 부르는 쪽이 이때 겪는 실패는 재지 않음
+
+다음 실패에서 볼 기록. 실패하면 `tests/temporal.sh`가 진단으로 남김
+
+| 물음 | 기록 |
+|---|---|
+| 러너의 부하인지 | `/proc/loadavg`, `/proc/pressure`, 노드 컨테이너의 CPU와 메모리 |
+| 노드 문제인지 | 노드 조건과 바뀐 시각, 노드 이벤트 |
+| 어느 frontend가 답하지 않는지 | 파드마다 요청을 받기 시작한 시각, 파드 주소로 보낸 요청의 답과 걸린 시간 |
+| Postgres가 왜 준비되지 않는지 | 파드의 준비 시각과 앞 실행의 종료 이유, 승격 시각, 인스턴스가 보고한 상태, Postgres와 운영자 로그 |
+| 멈춘 구간에 서버가 무엇을 했는지 | 가장 길게 멈춘 흐름과 시각, 할당량 알림을 뺀 서버 로그 |
+
 ## 자원
 
 사내 값은 [값 계약](tasks/dp-values.md)의 표. web, admin-tools, 스키마와 네임스페이스 Job은 두 대상이 같아 `charts/bot-platform/values.yaml`에 둠.
@@ -444,6 +472,7 @@ bot-runtime의 워커는 아직 지표를 내지 않아 SDK 패널은 비어 있
 ## 확인하지 못한 것
 
 - 사내 클러스터의 노드 비우기와 노드 그룹 교체. 위 측정은 kind 한 대 안의 노드 넷
+- [CI의 간헐 실패](#ci의-간헐-실패) 가운데 원인이 「모름」인 것. 실제 전환에서도 생기는지도 모름
 - 실제 부하에서 연결 상한과 자원 요청이 맞는지
 - 봇 워커의 SDK 지표. 위 확인은 테스트용 워커로 함
 - 경보 임계값이 사내 부하에 맞는지, Grafana 화면

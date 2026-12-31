@@ -414,6 +414,20 @@ temporal_ready() {
 }
 kind_cli() { k exec client -- temporal "$@"; }
 
+frontend_pods() { k get pods -l app.kubernetes.io/name=temporal,app.kubernetes.io/component=frontend -o jsonpath="{.items[*].metadata.name}"; }
+# frontend가 요청을 받기 시작한 시각을 <파드> <시각>으로 냄. 아직이면 1
+# 준비 검사는 포트만 봄. 포트를 연 뒤 서버 구성원을 찾을 때까지의 요청은 "Frontend is not healthy yet"으로 실패함
+frontends_healthy() {
+  local pod pods at rc=0
+  pods=$(frontend_pods) && [ -n "$pods" ] || return 1
+  for pod in $pods; do
+    at=$(k logs "$pod" 2>/dev/null | sed -n '/"msg":"Frontend is now healthy"/s/.*"ts":"\([^"]*\)".*/\1/p' | tail -n 1)
+    echo "$pod ${at:-아직}"
+    [ -n "$at" ] || rc=1
+  done
+  return "$rc"
+}
+
 # install_operator <의존성 이름>: 사내 레플리카 수로 설치
 install_operator() {
   local archive
@@ -530,7 +544,8 @@ kind_starts() {
   wait_until 60 "Cluster 적용" k apply -f "$tmp/postgres.yaml" && wait_until 600 "3인스턴스 준비" postgres_healthy || return 1
   # 설치와 같이 스키마, 서버, 네임스페이스 작업을 한 번에 적용함
   k apply -f "$tmp/temporal.yaml" && k wait job --all --for=condition=Complete --timeout=600s && temporal_ready &&
-    k rollout status deployment/bot-platform-temporal-web --timeout=120s && start_client
+    k rollout status deployment/bot-platform-temporal-web --timeout=120s && start_client &&
+    { wait_until 60 "frontend가 요청을 받음" frontends_healthy >"$tmp/frontends" || { tail -n 4 "$tmp/frontends"; return 1; }; }
 }
 kind_shards_are_512() { shards_in_db kind_cli; }
 kind_namespaces_exist() { namespaces_kept_30_days kind_cli; }
@@ -567,7 +582,13 @@ kind_flows_start() {
 measure() {
   python3 - "$gap_limit_ms" "$@" "$tmp/flow.log" <<'PY'
 import collections
+import datetime
 import sys
+
+
+def clock(ms):
+    return datetime.datetime.fromtimestamp(ms / 1000, datetime.timezone.utc).strftime("%H:%M:%S.%f")[:-3]
+
 
 limit, name, start, end = int(sys.argv[1]), sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
 flows, failures, retries, delays = collections.defaultdict(list), [], 0, [0]
@@ -582,10 +603,14 @@ with open(sys.argv[5], encoding="utf-8") as f:
             retries += int(at) > start
         elif result == "fail":
             failures.append(line)
-gaps = {flow: max(b - a for a, b in zip(sorted(times), sorted(times)[1:]) if b > start) for flow, times in flows.items()}
+longest = {flow: max((b - a, a, b) for a, b in zip(sorted(times), sorted(times)[1:]) if b > start) for flow, times in flows.items()}
+gaps = {flow: gap for flow, (gap, _, _) in longest.items()}
 steady = [g for flow, g in gaps.items() if flow != "runs"]
-print(f"측정 {name}: 비우는 데 {(end - start) / 1000:.1f}초")
+print(f"측정 {name}: 비우는 데 {(end - start) / 1000:.1f}초, {clock(start)}부터 {clock(end)}까지(UTC)")
 print(f"  쉬지 않는 워크플로의 가장 긴 공백 {', '.join(f'{g / 1000:.1f}' for g in sorted(steady))}초")
+# 서버 로그와 맞춰 볼 자리
+flow, (_, since, until) = max(longest.items(), key=lambda item: item[1])
+print(f"  가장 길게 멈춘 흐름 {flow}: {clock(since)}부터 {clock(until)}까지(UTC)")
 print(f"  새 워크플로의 완료 사이 가장 긴 공백 {gaps['runs'] / 1000:.1f}초, 완료 {len(delays) - 1}건, 실패 {len(failures)}건")
 print(f"  첫 시작 요청부터 완료까지 가장 긴 시간 {max(delays) / 1000:.1f}초, 다시 보낸 시작 요청 {retries}번")
 print("".join(failures[:5]), end="")
@@ -656,12 +681,56 @@ kind_postgres_had_room() {
   ! k logs -l cnpg.io/cluster="$pg" -c postgres --tail=-1 | grep 'too many clients'
 }
 
+# 표준 입력의 노드 목록에서 <노드> <조건> <상태> <바뀐 시각> <이유>
+node_conditions() {
+  yq -p=json '.items[] | .metadata.name as $n | .status.conditions[] |
+    [$n, .type, .status, .lastTransitionTime, .reason] | join(" ")'
+}
+# 표준 입력의 파드 목록에서 준비 상태가 바뀐 시각과, 다시 시작한 컨테이너마다 앞 실행이 끝난 시각과 이유
+pod_times() {
+  yq -p=json '.items[] | .metadata.name as $n | (
+    (.status.conditions[] | select(.type == "Ready") | $n + " Ready=" + .status + " " + .lastTransitionTime),
+    (.status.containerStatuses[] | select(.lastState.terminated) | $n + "/" + .name + " 재시작 " + (.restartCount | tostring) +
+      "회, 앞 실행 " + .lastState.terminated.reason + "(" + (.lastState.terminated.exitCode | tostring) + ") " +
+      .lastState.terminated.finishedAt + ", 지금 실행 " + (.state.running.startedAt // "없음")))'
+}
+# 시험 환경의 부하, 노드 조건, 전환 지연을 가려 볼 기록. 시각은 UTC
 diagnose() {
-  echo "--- 진단"
+  local pod ip from
+  echo "--- 진단 $(date -u +%FT%TZ)"
+  echo "--- 러너의 부하. 노드 컨테이너가 같은 커널을 씀"
+  docker exec "${kind_name}-control-plane" sh -c 'cat /proc/loadavg; for r in cpu memory io; do sed "s/^/$r /" "/proc/pressure/$r"; done'
+  # shellcheck disable=SC2046 # 노드 이름마다 나눔
+  docker stats --no-stream --format '{{.Name}} CPU {{.CPUPerc}} 메모리 {{.MemUsage}}' $(kind get nodes --name "$kind_name" 2>/dev/null)
+  echo "--- 노드"
   kubectl get nodes
+  kubectl get nodes -o json | node_conditions
+  kubectl get events -A --field-selector involvedObject.kind=Node --sort-by=.lastTimestamp
   k get cluster,pods,pdb,jobs -o wide
-  k get events --sort-by=.lastTimestamp | tail -n 40
-  k logs -l app.kubernetes.io/name=temporal --all-containers --prefix --tail=8
+  echo "--- 파드가 준비된 시각"
+  k get pods -o json | pod_times
+  echo "--- frontend가 요청을 받기 시작한 시각"
+  frontends_healthy
+  echo "--- frontend 파드마다의 응답"
+  for pod in $(frontend_pods); do
+    ip=$(k get pod "$pod" -o jsonpath='{.status.podIP}')
+    from=$(now_ms)
+    kind_cli operator cluster health --address "$ip:7233" 2>&1 | head -n 1
+    echo "$pod $ip $(($(now_ms) - from))ms"
+  done
+  echo "--- Postgres"
+  k get cluster "$pg" -o json | yq -p=json '.status | pick(["phase", "phaseReason", "readyInstances", "currentPrimary",
+    "targetPrimary", "currentPrimaryTimestamp", "targetPrimaryTimestamp", "instancesReportedState", "conditions"])'
+  k logs -l "cnpg.io/cluster=$pg" -c postgres --prefix --tail=25 | cut -c 1-600
+  k logs -l app.kubernetes.io/name=cloudnative-pg --prefix --tail=25 | cut -c 1-600
+  echo "--- 이벤트"
+  k get events --sort-by=.lastTimestamp | tail -n 80
+  echo "--- Temporal"
+  # 할당량과 메타데이터 알림이 마지막 줄을 채워 원인이 밀려남
+  for pod in $(k get pods -l app.kubernetes.io/name=temporal -o name); do
+    k logs "$pod" --all-containers --prefix --since=15m |
+      grep -vE '"msg":"(Quota changed|TrailerToContextMetadataInterceptor)' | tail -n 15 | cut -c 1-600
+  done
   k exec client -- tail -n 20 /tmp/flow.err
 }
 kind_tests() {
