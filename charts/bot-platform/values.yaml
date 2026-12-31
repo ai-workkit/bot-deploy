@@ -361,6 +361,8 @@ temporal:
               maxConns: 10
               maxIdleConns: 10
               connectProtocol: tcp
+              # 초. 없으면 사라진 주 서버로 가던 접속이 TCP가 포기할 때까지 서버의 시작을 붙잡음
+              connectAttributes: {connect_timeout: "5"}
               user: temporal
               existingSecret: temporal-pg-app
               secretKey: password
@@ -379,6 +381,7 @@ temporal:
               maxConns: 5
               maxIdleConns: 5
               connectProtocol: tcp
+              connectAttributes: {connect_timeout: "5"}
               user: temporal
               existingSecret: temporal-pg-app
               secretKey: password
