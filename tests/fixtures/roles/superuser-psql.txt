@@ -1,0 +1,54 @@
+# superuser_psql_forms_are_found의 사례. 줄마다 파일 하나로 봄. \n은 줄바꿈
+# app: superuser로 앱 DB에 붙음. {pin} 자리에 접속 옵션을 넣으면 pinned, 빼면 open
+# other: superuser가 아니거나 postgres DB
+
+app kubectl exec -i -c postgres pod -- env {pin}psql -X -d runtime
+app docker exec -u postgres -e {pin}pg psql -X -d "$db"
+app docker exec --user=postgres -e {pin}pg psql -X -d <DB> < in.sql
+app {pin}as_postgres psql -d runtime
+
+app {pin}psql -U postgres -d runtime
+app {pin}psql -XqAtU postgres -d runtime
+app {pin}psql -Upostgres -druntime
+app {pin}psql --username postgres --dbname runtime
+app {pin}psql --username=postgres --dbname=runtime
+app {pin}psql -X -v ON_ERROR_STOP=1 -U postgres -c 'SELECT 1; SELECT 2' runtime
+app {pin}psql -d runtime postgres
+app {pin}psql -U postgres 2>/dev/null -d runtime
+app {pin}psql -U postgres -h "$(primary host)" -d runtime
+app docker exec -e {pin}pg sh -c 'psql -U postgres -d runtime' - "$name"
+app {pin}psql -U postgres -d postgres_exporter
+app psql -U postgres -d postgres -c 'SELECT 1' && {pin}psql -U postgres -d runtime
+
+app {pin}psql "host=pg user=postgres dbname=runtime"
+app {pin}psql -d "user = postgres dbname = 'runtime'"
+app {pin}psql -U postgres 'host=pg dbname=runtime sslmode=verify-full'
+app {pin}psql postgres://postgres@pg:5432/runtime
+app {pin}psql "postgresql://postgres:secret@pg/runtime?sslmode=verify-full"
+app {pin}psql -d 'postgresql://pg/?sslmode=require&user=postgres&dbname=runtime'
+
+app PGUSER=postgres PGDATABASE=runtime {pin}psql -X
+app PGUSER='postgres' {pin}psql -d runtime
+app docker exec -e PGUSER=postgres -e PGDATABASE="$db" -e {pin}pg psql -X
+app PGDATABASE=runtime {pin}psql -U postgres
+app docker exec -u postgres -e PGDATABASE=runtime -e {pin}pg psql
+app PGDATABASE=runtime {pin}psql "host=pg user=postgres"
+app export PGUSER=postgres PGDATABASE=runtime\n{pin}psql -X -c 'SELECT 1'
+app PGUSER: postgres\nPGDATABASE: runtime\ncommand: {pin}psql -X
+app - {name: PGUSER, value: postgres}\n- {name: PGDATABASE, value: runtime}\n{pin}psql -X
+
+other psql -U postgres
+other psql -U postgres -d postgres -c 'SELECT 1'
+other psql -U postgres -c "SELECT 'dbname=runtime'"
+other psql -U postgres postgres
+other psql "host=pg user=postgres"
+other psql postgres://postgres@pg/postgres
+other psql -U runtime -d runtime
+other psql "user=postgres_exporter dbname=runtime"
+other psql postgres://runtime@pg/runtime
+other PGUSER=postgres PGDATABASE=runtime psql -U bot_worker
+other PGUSER=postgres PGDATABASE=runtime psql -d postgres
+other PGUSER=runtime PGDATABASE=runtime psql
+other PGUSER=heartbeat\nPGDATABASE=runtime\npsql -X
+other docker exec -u postgres pg psql -X | tr -d runtime
+other psql_on -U postgres -d runtime

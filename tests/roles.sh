@@ -195,17 +195,37 @@ emergency_rejects_bad_requests() {
   [ ! -e "$tmp/none" ] || { echo "비밀번호 파일이 남음"; return 1; }
 }
 
-# 문서와 스크립트에서 superuser로 앱 DB에 psql을 여는 줄. 접속 옵션은 같은 줄이나 다음 줄에 있음
+superuser_psql() { awk -f tests/lib/superuser-psql.awk "$@"; }
+
+# 접속 형태마다 고정한 명령은 pinned, 고정하지 않은 명령은 open으로 찾음
+superuser_psql_forms_are_found() {
+  local want text pin="PGOPTIONS='-c search_path=pg_catalog' " apps=0 others=0 bad=0
+  # form <기대값> <내용>
+  form() {
+    local found
+    printf '%b\n' "$2" >"$tmp/form"
+    found=$(superuser_psql "$tmp/form") || return 1
+    [ "${found%% *}" = "$1" ] || { echo "기대값 '$1', 실제 '${found%% *}': $2"; return 1; }
+  }
+  while read -r want text; do
+    case $want in
+      app)
+        apps=$((apps + 1))
+        [[ $text == *'{pin}'* ]] || { echo "{pin}이 없는 사례: $text"; bad=1; }
+        form pinned "${text/'{pin}'/$pin}" || bad=1
+        form open "${text/'{pin}'/}" || bad=1
+        ;;
+      other) others=$((others + 1)); form '' "$text" || bad=1 ;;
+      '' | '#') ;;
+      *) echo "모르는 사례: $want $text"; bad=1 ;;
+    esac
+  done <tests/fixtures/roles/superuser-psql.txt
+  if [ "$apps" -eq 0 ] || [ "$others" -eq 0 ]; then echo "사례를 읽지 못함"; return 1; fi
+  return "$bad"
+}
 superuser_commands_pin_search_path() {
   local found
-  found=$(git ls-files -z docs charts compose tools sql | xargs -0 awk '
-    # 역슬래시로 이은 줄은 한 명령
-    { line = held $0 }
-    /\\$/ { held = substr(line, 1, length(line) - 1); next }
-    { held = "" }
-    line ~ /(-c postgres|-u postgres|as_superuser) .*psql / && line ~ / -d / && line !~ / -d postgres/ {
-      print (line ~ /PGOPTIONS=.-c search_path=pg_catalog. |as_superuser / ? "pinned" : "open") " " FILENAME ": " line
-    }') || return 1
+  found=$(git ls-files -z docs charts compose tools sql | xargs -0 awk -f tests/lib/superuser-psql.awk) || return 1
   is '' "$(grep '^open' <<<"$found")" &&
     # 찾는 규칙이 틀려 아무것도 못 찾아도 통과하지 않게 함
     is 'docs/measurements/postgres-capacity.md docs/runbooks/compose-upgrade.sh docs/runbooks/postgres-upgrade.md docs/runbooks/postgres-upgrade.sh docs/runbooks/postgres/disk-full.md' \
@@ -584,7 +604,7 @@ passwords_stay_out_of_logs() {
 make_secrets "$tmp" || exit 2
 printf '%s\n' "BOT_SECRETS_DIR=$tmp/secrets" PG_INIT=allow POSTGRES_BACKUP_ENDPOINT_URL=none >"$tmp/test.env"
 run roles_match_everywhere runtime_processes_have_their_own_roles runtime_role_connections_fit database_roles_are_unprivileged chart_rejects_role_attributes migrate_job_verifies_server \
-  pgbouncer_verifies_servers emergency_rejects_bad_requests superuser_commands_pin_search_path \
+  pgbouncer_verifies_servers emergency_rejects_bad_requests superuser_psql_forms_are_found superuser_commands_pin_search_path \
   compose_starts migrate_rejects_unverified_server grants_run_before_first_migration migrations_apply_grants \
   missing_action_table_fails_migrate bot_approval_works \
   bot_approval_cannot_delete_or_ddl other_service_cannot_write other_database_is_closed sync_writes_only_its_columns \
