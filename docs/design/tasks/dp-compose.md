@@ -35,7 +35,7 @@
 |---|---|---|---|
 | `compose/compose.yaml` | 없음 | `name`, `include`, `networks`만 | #14 |
 | `compose/postgres.yaml` | `runtime-pg`, `ontology-pg`, `temporal-pg`, `langfuse-pg`. #28이 `<이름>-pg-backup` 넷, `backup-relay`, `pgbackrest-files`를, #24가 `runtime-pg-roles`, `ontology-pg-roles`를 더함 | 구현 | #28, #24 |
-| `compose/pg-exporter.yaml`, `compose/monitor/prometheus.yaml` | `<이름>-pg-exporter` 넷, `node-exporter`, `prometheus`, `alertmanager`, 일회성 `monitor-owner`([모니터링](../postgres.md#모니터링과-경보)) | #26이 만듦 | #26 |
+| `compose/pg-exporter.yaml`, `compose/monitor/prometheus.yaml` | `<이름>-pg-exporter` 넷, `node-exporter`, `prometheus`, `alertmanager`, 일회성 `monitor-owner`([모니터링](../postgres.md#모니터링과-경보)). #9가 `tls-probe`([만료 경보](../tls.md#만료-경보))를 더함 | #26이 만듦 | #26 |
 | `compose/postgres/pair.yaml` | `postgres-peer`. 서버 2대 구성에서만 `-f`로 더함 | #28이 만듦 | #28 |
 | `compose/data.yaml` | `temporal-schema`, `temporal`, `temporal-namespaces`, `temporal-ui`, `opensearch`, `pg-audit-index`, `pg-audit`([감사 로그](../postgres.md#감사-로그)) | 구현 | #32, #33, #34 |
 | `compose/pgbouncer.yaml` | `pgbouncer` | `services.yaml`에 구현. #25가 파일을 나눔 | #25 |
@@ -93,8 +93,8 @@ networks:
 
 | 이름 | 바깥 경로 | 붙는 서비스 |
 |---|---|---|
-| `data` | 없음(`internal`) | Postgres 넷, `pgbouncer`, `temporal`, `temporal-schema`, ClickHouse, Keeper, Valkey, SeaweedFS |
-| `app` | 없음(`internal`) | `pgbouncer`, `temporal`, `temporal-ui`, `opensearch`, `pg-audit`, `otel-collector`, Langfuse, 봇 서비스, `proxy` |
+| `data` | 없음(`internal`) | Postgres 넷, `pgbouncer`, `tls-probe`, `temporal`, `temporal-schema`, ClickHouse, Keeper, Valkey, SeaweedFS |
+| `app` | 없음(`internal`) | `pgbouncer`, `tls-probe`, `temporal`, `temporal-ui`, `opensearch`, `pg-audit`, `otel-collector`, Langfuse, 봇 서비스, `proxy` |
 | `monitor` | 없음(`internal`) | `*-pg-exporter`, `node-exporter`, `prometheus`, `alertmanager` |
 | `temporal-metrics` | 없음(`internal`) | `prometheus`, `temporal`, SDK 지표를 내는 워커(별칭 `temporal-sdk`)([지표 수집](../temporal.md#지표-수집)) |
 | `edge` | 있음 | `proxy`만 |
@@ -264,7 +264,7 @@ PG_INIT=allow compose/deploy.sh env/company.env env/company.private.env     # �
 - `POSTGRES_BACKUP_ENDPOINT_URL=none`은 원격 저장소 없음. 처음에 정한 `http://seaweedfs:8333`은 같은 기기라 지키는 것이 없고 SeaweedFS가 없으면 `up --wait`가 실패해 바꿈. `check`는 `none`을 거부
 - `POSTGRES_BACKUP_DATA`는 데이터와 다른 디스크의 경로. 네 클러스터가 함께 씀
 - 서버 2대 구성의 `PG_PEER_ADDRESS`, `PG_PEER_SOURCE`, `PG_REPLICATION_ADDRESS`는 `pair.yaml`을 더할 때만 읽으므로 두 env에 두지 않고 `env/company.private.env`에 적음
-- 아래 합계에는 값이 같아 env에 없는 상한이 빠져 있음: `<이름>-pg-backup` 128M × 4, `pg-audit` 256M, `backup-relay` 64M, `<이름>-pg-exporter` 64M × 4, `node-exporter` 64M, `prometheus` 512M, `alertmanager` 128M
+- 아래 합계에는 값이 같아 env에 없는 상한이 빠져 있음: `<이름>-pg-backup` 128M × 4, `pg-audit` 256M, `backup-relay` 64M, `<이름>-pg-exporter` 64M × 4, `node-exporter` 64M, `tls-probe` 64M, `prometheus` 512M, `alertmanager` 128M
 - 메모리 합계는 local 9,408MiB, company 26.75GiB. 상한은 local 10GiB(맥 VM), company 36GiB(48GiB에서 에이전트 8, 운영체제 2, 봇 서비스 2를 뺀 값)
 - 숫자는 `infra-sizing.md`의 1단계와 2단계 최소 열을 나눈 추정값. CPU 상한의 합계는 코어 수를 넘으며 예약이 아닌 최대치임
 
@@ -296,6 +296,7 @@ PG_INIT=allow compose/deploy.sh env/company.env env/company.private.env     # �
 | `opensearch` | 아래 | 구현 확인 |
 | `otel-collector` | 아래 | 시제품 확인 |
 | `*-pg-exporter`, `node-exporter` | `wget -q -O /dev/null http://127.0.0.1:<9187 또는 9100>/`. Postgres가 멈춰도 성공함. Postgres의 상태는 경보가 봄 | `tests/pg-monitor.sh live` |
+| `tls-probe` | 지표 파일이 12분 안에 바뀌었는지. 서비스가 답하지 않아도 성공하고 그 상태는 경보가 봄 | `tests/tls-probe.sh live` |
 | `prometheus`, `alertmanager` | `wget -q -O /dev/null http://127.0.0.1:<9090 또는 9093>/-/ready` | 같음 |
 | `proxy` | `bash -c "exec 3<>/dev/tcp/127.0.0.1/8443"`. 이미지에 `wget`과 `nc`가 없음 | 구현 확인 |
 | `langfuse-web` | `wget -q -O /dev/null http://127.0.0.1:3000/api/public/ready` | 도구만 확인. 경로는 Helm 프로브 |

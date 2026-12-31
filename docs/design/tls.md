@@ -45,7 +45,18 @@
 
 - 쿠버네티스: ConfigMap `bot-platform-tls-alerts`의 `tls.rules.yaml`. 차트의 Prometheus가 cert-manager 지표를 모으고 만료 14일 미만이 1시간 이어지면 경보
 - Temporal 서버가 읽어 둔 인증서는 두 대상 모두 [따로 봄](temporal.md#만료-경보)
-- Compose: `compose/tls/certs.sh check <디렉터리>`가 14일 안 만료, SAN, CA, 키 짝이 어긋나면 종료 코드 1. Temporal이 쓰지 않는 인증서의 주기 실행과 알림 연결은 Compose 구성(#14)에서
+- Compose: 서비스 `tls-probe`가 5분마다 Postgres 넷, PgBouncer, 프록시에 접속해 그때 내주는 인증서의 만료 시각을 지표로 씀. 규칙은 `alerts/compose-tls.yaml`
+
+| Compose의 경보 | 조건 | 등급 |
+|---|---|---|
+| `CertificateExpiresWithin14Days` | 내주는 인증서의 만료까지 14일 미만, 1시간. 쿠버네티스와 같은 이름과 조건 | 티켓 |
+| `CertificateExpiryUnknown` | 접속하지 못했거나 지표가 없거나 1시간 넘게 갱신되지 않음, 1시간 | 티켓 |
+
+- 비밀값 폴더의 파일 대신 접속해서 봄. 세 서비스는 뜰 때 읽은 인증서를 계속 쓰므로, 다시 발급하고 다시 띄우지 않으면 파일은 새것이고 서비스는 옛것으로 만료됨
+- `tls-probe`는 비밀값과 인증서 파일을 붙이지 않고 로그인하지 않음. 네트워크는 `data`와 `app`
+- 경보를 받으면 `issue`를 실행하고 그 서비스를 다시 띄움. Postgres와 PgBouncer는 [런북](../runbooks/postgres/certificate-expiry.md#compose), 프록시는 [웹훅 인바운드](ingress.md#인증서)
+- 보지 않는 것: 공통 CA의 만료(자체 서명 5년)와 `temporal-web-tls`, 봇의 클라이언트 인증서. `certs.sh issue`가 위 인증서와 함께 발급하므로 발급이 멈추면 같은 때 울림. CA는 아래 `check`로 봄
+- `compose/tls/certs.sh check <디렉터리>`는 파일의 14일 안 만료, SAN, CA, 키 짝이 어긋나면 종료 코드 1
 
 ## Compose 발급
 

@@ -1,0 +1,67 @@
+rule_files: [../compose-tls.yaml]
+evaluation_interval: 1m
+tests:
+  # 평가 시각은 0에서 시작. 만료 15일 남음은 조용하고 13일 남음은 1시간 뒤 경보
+  - interval: 1m
+    input_series:
+      - {series: 'bot_tls_certificate_not_after_seconds{name="edge-tls",instance="node-exporter:9100"}', values: "1303200x120"}
+      - {series: 'bot_tls_certificate_not_after_seconds{name="runtime-pg-server-tls",instance="node-exporter:9100"}', values: "1123200x120"}
+    alert_rule_test:
+      - {eval_time: 59m, alertname: CertificateExpiresWithin14Days, exp_alerts: []}
+      - eval_time: 90m
+        alertname: CertificateExpiresWithin14Days
+        exp_alerts:
+          - exp_labels: {severity: ticket, name: runtime-pg-server-tls}
+            exp_annotations: {summary: "인증서 runtime-pg-server-tls 만료까지 14일 미만. 다시 발급하고 그 서비스를 다시 띄웠는지 확인"}
+
+  # 만료된 뒤에도 이어지고, 새 인증서로 다시 띄우면 풀림
+  - interval: 1m
+    input_series:
+      - {series: 'bot_tls_certificate_not_after_seconds{name="edge-tls"}', values: "60x100 7776000x60"}
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: CertificateExpiresWithin14Days
+        exp_alerts:
+          - exp_labels: {severity: ticket, name: edge-tls}
+            exp_annotations: {summary: "인증서 edge-tls 만료까지 14일 미만. 다시 발급하고 그 서비스를 다시 띄웠는지 확인"}
+      - {eval_time: 110m, alertname: CertificateExpiresWithin14Days, exp_alerts: []}
+
+  # 한 서비스가 1시간 동안 답하지 않음. 재시작처럼 짧은 것은 조용함
+  - interval: 1m
+    input_series:
+      - {series: 'bot_tls_probe_success{name="pgbouncer-tls"}', values: "1x10 0x120"}
+      - {series: 'bot_tls_probe_success{name="edge-tls"}', values: "1x60 0x10 1x60"}
+      - {series: 'node_textfile_mtime_seconds{file="/metrics-tls/tls-probe.prom"}', values: "0+60x130"}
+    alert_rule_test:
+      - {eval_time: 60m, alertname: CertificateExpiryUnknown, exp_alerts: []}
+      - eval_time: 100m
+        alertname: CertificateExpiryUnknown
+        exp_alerts:
+          - exp_labels: {severity: ticket, name: pgbouncer-tls}
+            exp_annotations: {summary: "pgbouncer-tls: 서비스가 내주는 인증서의 만료 시각을 1시간 넘게 읽지 못함. tls-probe의 로그를 확인"}
+
+  # tls-probe가 멈춰 파일만 남음
+  - interval: 1m
+    input_series:
+      - {series: 'bot_tls_probe_success{name="edge-tls"}', values: "1x200"}
+      - {series: 'node_textfile_mtime_seconds{file="/metrics-tls/tls-probe.prom"}', values: "0+60x30 1800x170"}
+      - {series: 'node_textfile_mtime_seconds{file="/metrics/runtime-pg.prom"}', values: "0+60x200"}
+    alert_rule_test:
+      - {eval_time: 80m, alertname: CertificateExpiryUnknown, exp_alerts: []}
+      - eval_time: 160m
+        alertname: CertificateExpiryUnknown
+        exp_alerts:
+          - exp_labels: {severity: ticket}
+            exp_annotations: {summary: "서비스가 내주는 인증서의 만료 시각을 1시간 넘게 읽지 못함. tls-probe의 로그를 확인"}
+
+  # 지표가 아예 없음
+  - interval: 1m
+    input_series:
+      - {series: 'up{job="node"}', values: "1x90"}
+    alert_rule_test:
+      - {eval_time: 59m, alertname: CertificateExpiryUnknown, exp_alerts: []}
+      - eval_time: 61m
+        alertname: CertificateExpiryUnknown
+        exp_alerts:
+          - exp_labels: {severity: ticket}
+            exp_annotations: {summary: "서비스가 내주는 인증서의 만료 시각을 1시간 넘게 읽지 못함. tls-probe의 로그를 확인"}

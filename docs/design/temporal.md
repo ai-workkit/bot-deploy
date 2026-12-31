@@ -182,7 +182,7 @@ Compose의 갱신 명령은 CA에 따라 다름
 | `TemporalCertificateExpiresWithin14Days` | 서버가 읽어 둔 인증서나 CA의 만료까지 14일 미만, 1시간 | 티켓 | 둘 다 |
 | `TemporalCertificateExpired` | 만료된 것이 있음, 1분 | 호출 | 둘 다 |
 | `TemporalCertificateMetricsMissing` | 만료 지표 없음, 15분 | 티켓 | 둘 다 |
-| `CertificateExpiresWithin14Days` | cert-manager가 아는 모든 인증서와 internode 전용 CA, 1시간 | 티켓 | 쿠버네티스 |
+| `CertificateExpiresWithin14Days` | cert-manager가 아는 모든 인증서와 internode 전용 CA, 1시간 | 티켓 | 쿠버네티스. Compose의 같은 이름은 [Temporal 밖의 인증서](tls.md#만료-경보) |
 
 - 앞의 셋은 서버의 지표 `certificates_expiring`, `certificates_expired`를 봄. 서버는 internode, frontend, worker 인증서와 두 CA를 셈. 발급은 됐는데 서버가 읽지 못한 경우도 걸림. 규칙은 `alerts/temporal-tls.yaml`, 받은 뒤의 절차는 [런북](../runbooks/temporal/certificate-expiry.md)
 - 클라이언트 인증서는 서버의 지표에 없음. 쿠버네티스는 네 번째 규칙이 봄. Compose는 `certs.sh issue`가 서버 인증서와 함께 발급하므로 그 실행이 멈추면 앞의 셋이 울림
