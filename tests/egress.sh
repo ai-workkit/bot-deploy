@@ -162,6 +162,11 @@ for name, spec in policies.items():
     if data and labels and name not in later_policies and not any(k in labels for k in later) and \
             not any(labels.items() <= p.items() for p in pods):
         errors.append(f"{name}: 맞는 파드가 없음: {labels}")
+    # 경로에 적은 이름이 components에 없으면 라벨이 빈 채로 렌더링됨
+    for peer in [p for r in spec.get("ingress") or [] for p in r.get("from") or []] + \
+            [p for r in spec.get("egress") or [] for p in r.get("to") or []]:
+        if "podSelector" in peer and not (peer["podSelector"].get("matchLabels") or peer["podSelector"].get("matchExpressions")):
+            errors.append(f"{name}: 상대 파드의 라벨이 비어 있음: {peer}")
     for rule in spec.get("egress") or []:
         if not rule.get("to") or not rule.get("ports"):
             errors.append(f"{name}: 대상이나 포트를 정하지 않은 egress")
@@ -203,7 +208,8 @@ sys.exit(1 if errors else 0)
 PY
 }
 
-# 기본 거부와 DNS, 바깥으로 여는 공용 정책을 뺀 자기 정책이 파드마다 있어야 함. 없으면 그 파드는 갈 곳과 올 곳이 모두 막힘
+# 기본 거부와 DNS, 바깥으로 여는 공용 정책, 여러 구성요소가 함께 쓰는 묶음 라벨의 정책을 뺀 자기 정책이 파드마다 있어야 함
+# 없으면 그 파드는 갈 곳과 올 곳이 막힘. 묶음 라벨의 정책은 바깥으로 나가는 프록시와 SDK 지표의 길만 엶
 # every_pod_has_policy <helm template 인자>...
 every_pod_has_policy() {
   render "$@" >"$tmp/render.yaml" || return 1
@@ -216,6 +222,7 @@ with open(sys.argv[1], encoding="utf-8") as f:
     docs = [d for d in map(json.loads, f) if d]
 release = sys.argv[2]
 shared = {"default-deny", "allow-dns", "egress-proxy-external", "postgres-backup-external"}
+group_labels = {"bot-platform/egress", "bot-platform/metrics"}
 
 
 def space(d):
@@ -261,7 +268,8 @@ def matches(selector, labels):
     return True
 
 
-own = [d for d in docs if d["kind"] == "NetworkPolicy" and d["metadata"]["name"] not in shared]
+own = [d for d in docs if d["kind"] == "NetworkPolicy" and d["metadata"]["name"] not in shared and
+       not group_labels.issuperset(d["spec"]["podSelector"].get("matchLabels") or {"": ""})]
 pods, errors = 0, []
 for d in docs:
     labels = labels_of(d)

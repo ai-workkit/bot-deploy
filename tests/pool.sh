@@ -2,7 +2,7 @@
 # 연결 풀(PgBouncer) 확인. 결정과 측정값은 docs/design/postgres.md 「연결 풀」
 # 사용법: tests/pool.sh [render|compose|kind]
 #   인자 없음  전부
-#   render     두 값 파일의 렌더링과 Compose 설정 대조. 컨테이너를 띄우지 않음
+#   render     두 값 파일의 렌더링과 Compose 설정 대조, 측정 코드의 사례. 컨테이너를 띄우지 않음
 #   compose    Compose의 PgBouncer에 상한을 넘는 요청과 prepared statement를 보냄
 #   kind       노드 4개(제어부 1, 워커 3)짜리 클러스터에서 Pooler의 라우팅과 장애 조치를 확인
 # 만든 컨테이너·볼륨·클러스터는 끝날 때 지움. 이미지를 미리 넣은 곳은 PULL=never
@@ -397,6 +397,126 @@ all_roles_wait_at_the_limit() {
     is 300 "$(admin 'SELECT count(*) FROM seen')"
 }
 
+# --- 장애 동안의 요청 기록과 측정. kind가 쓰고, 기록은 Compose에서, 측정은 컨테이너 없이도 확인함
+
+# 컨테이너의 bash가 읽음. attempt <접속 문자열> <SQL> <오류 파일>: 접속 하나가 끊기거나 실패할 때까지 0.1초마다 실행
+# 기록은 <시각 ms> ok <값> 또는 <시각 ms> fail <오류>
+attempt='
+attempt() {
+  printf "%s \\watch i=0.1\n" "$2" |
+    psql -XAtq -v ON_ERROR_STOP=1 -v VERBOSITY=terse -d "$1" -f - 2>"$3" |
+    while read -r value; do
+      # 접속이 살아 있는 채 문장이 실패하면 psql이 \watch를 끝내며 빈 줄을 냄. 성공한 요청이 아님
+      [ -z "$value" ] || echo "$(date +%s%3N) ok $value"
+    done
+  echo "$(date +%s%3N) fail $(tr "\n" " " <"$3")"
+}
+'
+
+# measure_streams <이름> <장애 시각 ms> <승격 시각 ms> <기록> <커밋 목록>
+# 기록의 줄은 <흐름> <시각 ms> ok <값> 또는 <흐름> <시각 ms> fail <오류>. 읽지 못하는 줄이 있거나 잴 값이 없으면 실패
+measure_streams() {
+  PYTHONUTF8=1 python3 - "$1" "$2" "$3" "$rto_ms" "$4" "$5" <<'PY'
+import collections
+import re
+import sys
+
+name, fault, promoted, rto = sys.argv[1], *map(int, sys.argv[2:5])
+RECORD = re.compile(r"((rw|ro)[1-4]) (\d+) (?:ok (\S+)|fail (.*))")
+# 쓰기는 커밋 번호, 읽기는 pg_is_in_recovery()의 값
+VALUE = {"rw": re.compile(r"\d+"), "ro": re.compile(r"[tf]")}
+streams, broken = collections.defaultdict(list), []
+with open(sys.argv[5], encoding="utf-8", newline="\n") as f:
+    for number, line in enumerate(f, 1):
+        record = RECORD.fullmatch(line.rstrip("\n"))
+        if not record or (record[4] and not VALUE[record[2]].fullmatch(record[4])):
+            broken.append(f"{number}번째 줄 {line!r}")
+            continue
+        stream, _, at, value, error = record.groups()
+        streams[stream].append((int(at), "ok", value) if value else (int(at), "fail", error.strip()))
+with open(sys.argv[6], encoding="utf-8") as f:
+    rows = set(f.read().split())
+
+bad = 0
+print(f"측정 {name}: 승격 {(promoted - fault) / 1000:.1f}초")
+if broken:
+    bad = 1
+    print(f"  읽지 못한 기록 {len(broken)}줄: {'; '.join(broken[:5])}")
+for kind, label in (("rw", "쓰기 풀"), ("ro", "읽기 풀")):
+    gaps, oks, fails, reasons = [], 0, 0, collections.Counter()
+    for n in range(1, 5):
+        lines = streams[f"{kind}{n}"]
+        times = [at for at, result, _ in lines if result == "ok"]
+        # 장애를 사이에 둔 성공이 있어야 공백을 잴 수 있음
+        if not times or times[0] > fault or times[-1] <= fault:
+            bad = 1
+            print(f"  {kind}{n}: 장애 앞뒤의 성공 기록이 없어 공백을 재지 못함")
+            continue
+        gaps.append(max(b - a for a, b in zip(times, times[1:]) if b > fault))
+        oks += sum(at > fault for at in times)
+        for at, result, text in lines:
+            if result == "fail" and at > fault:
+                fails += 1
+                reasons[text or "이유 없음"] += 1
+    print(f"  {label}: 흐름별 가장 긴 공백 {', '.join(f'{g / 1000:.1f}' for g in sorted(gaps))}초, 실패 {fails}건, 성공 {oks}건")
+    for text, count in reasons.most_common(6):
+        print(f"    {count}건 {text[:200]}")
+    if gaps and max(gaps) > rto:
+        bad = 1
+        print(f"  {label}: 공백이 목표 {rto / 1000:.0f}초를 넘음")
+confirmed = {value for stream, lines in streams.items() if stream.startswith("rw")
+             for _, result, value in lines if result == "ok"}
+lost = sorted(confirmed - rows, key=int)
+print(f"  확인된 커밋 {len(confirmed)}건, 유실 {len(lost)}건")
+sys.exit(1 if bad or lost or not confirmed else 0)
+PY
+}
+
+# 장애 시각 1000, 승격 2000. 흐름 여덟이 장애 앞뒤로 성공함
+sample_streams() {
+  local n
+  for n in 1 2 3 4; do
+    printf '%s\n' "rw$n 900 ok $n" "rw$n 1500 fail psql: error: connection refused " "rw$n 2500 ok 1$n"
+    printf '%s\n' "ro$n 900 ok t" "ro$n 1500 fail " "ro$n 2500 ok t"
+  done
+}
+# measures <출력에 있어야 하는 말>...: $tmp/sample과 $tmp/sample-rows를 잼. 종료 코드는 측정의 것
+measures() {
+  local rc want
+  measure_streams 사례 1000 2000 "$tmp/sample" "$tmp/sample-rows" >"$tmp/sample-out" 2>&1
+  rc=$?
+  for want in "$@"; do
+    grep -qF -- "$want" "$tmp/sample-out" || { echo "문구가 없음: $want"; cat "$tmp/sample-out"; return 2; }
+  done
+  return "$rc"
+}
+measurement_reports_gaps_and_failures() {
+  sample_streams >"$tmp/sample" && seq 20 >"$tmp/sample-rows" &&
+    measures '쓰기 풀: 흐름별 가장 긴 공백 1.6, 1.6, 1.6, 1.6초, 실패 4건, 성공 4건' '4건 psql: error: connection refused' \
+      '4건 이유 없음' '확인된 커밋 8건, 유실 0건'
+}
+# 사례마다 표본을 하나만 바꿈. 측정은 정해진 말을 남기고 종료 코드 1
+measurement_rejects_bad_records() {
+  local edit want
+  seq 20 >"$tmp/sample-rows"
+  while IFS='|' read -r edit want; do
+    sample_streams | sed "$edit" >"$tmp/sample"
+    measures "$want"
+    is 1 "$?" || { echo "사례: $edit"; cat "$tmp/sample-out"; return 1; }
+  done <<'CASES'
+s/^rw2 2500 .*/&\nrw2 2600 ok /|읽지 못한 기록 1줄: 10번째 줄 'rw2 2600 ok \n'
+s/^rw2 2500 ok .*/rw2 2500/|읽지 못한 기록 1줄: 9번째 줄 'rw2 2500\n'
+s/^rw2 2500 ok/rw2  ok/|읽지 못한 기록 1줄: 9번째 줄 'rw2  ok 12\n'
+s/^ro2 2500 ok t/ro2 2500 ok 5/|읽지 못한 기록 1줄: 12번째 줄 'ro2 2500 ok 5\n'
+/^ro3/d|ro3: 장애 앞뒤의 성공 기록이 없어 공백을 재지 못함
+/^rw3 2500/d|rw3: 장애 앞뒤의 성공 기록이 없어 공백을 재지 못함
+/^rw3 900/d|rw3: 장애 앞뒤의 성공 기록이 없어 공백을 재지 못함
+/./d|확인된 커밋 0건
+s/^rw1 2500 ok .*/rw1 2500 ok 99/|유실 1건
+s/^rw1 2500 /rw1 121000 /|쓰기 풀: 공백이 목표 120초를 넘음
+CASES
+}
+
 # --- Compose
 
 password_of() { cat "$tmp/secrets/${1//_/-}-db/password"; }
@@ -445,11 +565,21 @@ compose_read_pool_refuses_writes() {
     pooled ontology_api ro psql -XAtq -v ON_ERROR_STOP=1 -c 'INSERT INTO commits DEFAULT VALUES'
 }
 
+# 장애 조치 중에 대기 서버에 닿은 쓰기처럼 접속은 살아 있고 문장만 실패함. 읽기 풀에 쓰기를 보내 같은 오류를 냄
+compose_failed_statement_is_not_a_success() {
+  local out
+  out=$(pooled ontology_api ro bash -c "$attempt"'attempt "connect_timeout=5" "INSERT INTO commits DEFAULT VALUES RETURNING id" /tmp/error') ||
+    return 1
+  [[ $out != *$'\n'* && $out == *' fail psql:<stdin>:1: ERROR:  cannot execute INSERT in a read-only transaction '* ]] ||
+    { echo "실패 기록 한 줄이 아님: $out"; return 1; }
+}
+
 compose_tests() {
   pooled() { compose_pooled "$@"; }
   admin() { compose_admin "$@"; }
   scenario compose_starts compose_reuses_prepared_statements compose_role_waits_at_its_share \
-    compose_roles_wait_at_the_limit compose_read_pool_is_separate compose_read_pool_refuses_writes
+    compose_roles_wait_at_the_limit compose_read_pool_is_separate compose_read_pool_refuses_writes \
+    compose_failed_statement_is_not_a_success
 }
 
 # --- kind
@@ -657,18 +787,14 @@ kind_limits_server_connections() {
 }
 
 # 접속을 유지한 채 0.1초마다 요청을 보냄. 요청이나 접속이 실패하면 0.2초 뒤에 새로 접속함
-# 기록은 <시각 ms> ok <값> 또는 <시각 ms> fail <오류>
 start_streams() {
-  k exec client -- bash -c '
+  k exec client -- bash -c "$attempt"'
     stream() {
       export PGUSER=ontology_api PGPASSWORD
       PGPASSWORD=$(cat /run/passwords/ontology_api/password)
       while :; do
-        { printf "%s \\watch i=0.1\n" "$3" |
-            psql -XAtq -v ON_ERROR_STOP=1 -v VERBOSITY=terse -d "host=ontology-pooler-$2 tcp_user_timeout=10000 \
-              keepalives_idle=5 keepalives_interval=2 keepalives_count=3" -f - 2>"/tmp/error.$1"
-        } | while read -r value; do echo "$(date +%s%3N) ok $value"; done >>"/tmp/stream.$1"
-        echo "$(date +%s%3N) fail $(tr "\n" " " <"/tmp/error.$1")" >>"/tmp/stream.$1"
+        attempt "host=ontology-pooler-$2 tcp_user_timeout=10000 keepalives_idle=5 keepalives_interval=2 \
+          keepalives_count=3" "$3" "/tmp/error.$1" >>"/tmp/stream.$1"
         sleep 0.2
       done
     }
@@ -703,45 +829,7 @@ after_fault() {
   # 승격 뒤에도 옛 연결의 시간 초과가 남아 있을 수 있어 흐름마다 100건까지 봄
   wait_until 180 "모든 흐름의 재개" streams_ok_after "$promoted" 100 || { tail -n 40 "$tmp/streams"; return 1; }
   admin 'SELECT id FROM commits' >"$tmp/rows" || return 1
-  python3 - "$1" "$3" "$promoted" "$rto_ms" "$tmp/streams" "$tmp/rows" >"$tmp/measure" <<'PY'
-import collections
-import sys
-
-name, fault, promoted, rto = sys.argv[1], *map(int, sys.argv[2:5])
-streams = collections.defaultdict(list)
-with open(sys.argv[5], encoding="utf-8") as f:
-    for line in f:
-        stream, at, result, *rest = line.split(" ", 3)
-        streams[stream].append((int(at), result, (rest or [""])[0].strip()))
-with open(sys.argv[6], encoding="utf-8") as f:
-    rows = set(f.read().split())
-
-bad = 0
-print(f"측정 {name}: 승격 {(promoted - fault) / 1000:.1f}초")
-for kind, label in (("rw", "쓰기 풀"), ("ro", "읽기 풀")):
-    gaps, oks, fails, reasons = [], 0, 0, collections.Counter()
-    for stream, lines in streams.items():
-        if not stream.startswith(kind):
-            continue
-        times = [at for at, result, _ in lines if result == "ok"]
-        gaps.append(max(b - a for a, b in zip(times, times[1:]) if b > fault))
-        oks += sum(at > fault for at in times)
-        for at, result, text in lines:
-            if result == "fail" and at > fault:
-                fails += 1
-                reasons[text or "이유 없음"] += 1
-    print(f"  {label}: 흐름별 가장 긴 공백 {', '.join(f'{g / 1000:.1f}' for g in sorted(gaps))}초, 실패 {fails}건, 성공 {oks}건")
-    for text, count in reasons.most_common(6):
-        print(f"    {count}건 {text[:200]}")
-    if max(gaps) > rto:
-        bad = 1
-        print(f"  {label}: 공백이 목표 {rto / 1000:.0f}초를 넘음")
-confirmed = {value for stream, lines in streams.items() if stream.startswith("rw")
-             for _, result, value in lines if result == "ok"}
-lost = sorted(confirmed - rows, key=int)
-print(f"  확인된 커밋 {len(confirmed)}건, 유실 {len(lost)}건")
-sys.exit(1 if bad or lost or not confirmed else 0)
-PY
+  measure_streams "$1" "$3" "$promoted" "$tmp/streams" "$tmp/rows" >"$tmp/measure"
   local rc=$?
   cat "$tmp/measure"
   cat "$tmp/measure" >>"$tmp/measured"
@@ -793,6 +881,7 @@ kind_tests() {
 if [ "$mode" = all ] || [ "$mode" = render ]; then
   render_checks || failed=1
   ran=1
+  run measurement_reports_gaps_and_failures measurement_rejects_bad_records
 fi
 if [ "$mode" = all ] || [ "$mode" = compose ]; then compose_tests; fi
 if [ "$mode" = all ] || [ "$mode" = kind ]; then kind_tests; fi
