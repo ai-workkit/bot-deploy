@@ -18,6 +18,8 @@ servers=(frontend worker matching history)
 deployments=("${servers[@]}" admintools)
 schema_job=$prefix-schema-upgrade
 previous=bot-platform/temporal-previous-image
+# 확인을 마친 이미지. 이 주석이 없으면 차트의 temporal/image-guard.yaml이 이미지 변경과 스키마 Job을 거부함
+export verified=bot-platform/temporal-image
 
 tmp=$(mktemp -d)
 trap 'rm -rf "${tmp:?}"' EXIT
@@ -130,8 +132,8 @@ preflight() {
 # 자동으로 다시 하지 않음. 실패한 파드와 로그를 남기고 사람이 원인을 봄
 update_schema() {
   local state=running end=$((SECONDS + ${SCHEMA_TIMEOUT:-14400}))
-  name=$schema_job yq 'select(.kind == "Job" and .metadata.name == "'"$prefix"'-schema-*") |
-    .metadata.name = strenv(name) | .spec.template.metadata.name = strenv(name) | del(.metadata.annotations) |
+  name=$schema_job image=$tools_to yq 'select(.kind == "Job" and .metadata.name == "'"$prefix"'-schema-*") |
+    .metadata.name = strenv(name) | .spec.template.metadata.name = strenv(name) | .metadata.annotations = {strenv(verified): strenv(image)} |
     .spec.backoffLimit = 0 | .spec.template.spec.restartPolicy = "Never"' "$tmp/rendered.yaml" >"$tmp/job.yaml"
   [ -s "$tmp/job.yaml" ] || die "중단: 렌더링한 차트에 스키마 Job이 없음"
   k delete job "$schema_job" --ignore-not-found --wait >/dev/null
@@ -156,7 +158,7 @@ set_image() {
   local container
   container=$(live "$1" '.spec.template.spec.containers[0].name') || return 1
   k patch deployment "$prefix-$1" --type=strategic -p "$(container=$container image=$2 before=$3 key=$previous yq -n -o=json -I0 '
-    .metadata.annotations[strenv(key)] = (strenv(before) | select(. != "null") // null) |
+    .metadata.annotations = {strenv(verified): strenv(image), strenv(key): (strenv(before) | select(. != "null") // null)} |
     .spec.template.spec.containers = [{"name": strenv(container), "image": strenv(image)}]')" >/dev/null
 }
 rolled_out() { k rollout status "deployment/$prefix-$1" --timeout="${UPGRADE_TIMEOUT:-600}s" >/dev/null; }

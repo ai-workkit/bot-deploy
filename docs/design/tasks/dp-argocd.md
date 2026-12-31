@@ -67,7 +67,7 @@ argocd app sync bot-platform
 3. `bot-platform-services`가 `main`을 읽어 맞춤
 
 - Postgres 이미지를 바꾸는 PR은 클러스터를 먼저 올린 뒤 병합함([업그레이드 런북](../../runbooks/postgres-upgrade.md#이미지를-바꾸는-순서)). 먼저 병합하면 `bot-platform-data`의 동기화가 정책에 막혀 실패함
-- Temporal 서버의 버전 PR도 스크립트로 먼저 올린 뒤 병합함([업그레이드 런북](../../runbooks/temporal-upgrade.md)). 먼저 병합하면 막는 정책이 없어 백업과 마이너 간격을 확인하지 않고 바뀜
+- Temporal 서버의 버전 PR도 스크립트로 먼저 올린 뒤 병합함([업그레이드 런북](../../runbooks/temporal-upgrade.md)). 먼저 병합하면 정책이 서버와 스키마 Job을 거부해 `bot-platform-data`의 동기화가 실패함
 - 서비스를 처음 더하는 PR은 `dp-umbrella.md`의 「서비스 차트 추가」를 따름
 - 서비스 저장소 CI의 PR 생성은 아직 없음. 서비스 차트가 나온 뒤 서비스 저장소에서 만듦
 

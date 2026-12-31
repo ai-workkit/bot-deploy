@@ -70,6 +70,15 @@ docs/runbooks/compose-upgrade.sh temporal env/company.env env/company.private.en
 4. 명령을 실행. `temporal-schema`가 두 DB의 스키마를 올린 뒤 서버를 교체하고, 새 `admin-tools`로 네임스페이스를 읽어 서버가 DB까지 답하는지 확인
 
 - 마이너를 건너뛰거나 내리는 변경, 서버와 스키마 도구의 버전이 다른 변경은 거부
+- 쿠버네티스는 [정책](../design/temporal.md#이미지-정책)이 이 확인을 거치지 않은 이미지를 거부하지만 Compose에는 거부하는 곳이 없음. `compose/deploy.sh`나 `docker compose up`을 먼저 실행하면 백업과 버전을 확인하지 않고 스키마와 서버가 바뀜
+- 그래서 `compose/deploy.sh`를 실행하기 전에 서버의 이미지가 그대로인지 봄. 두 줄이 다르면 이 명령부터 실행
+
+  ```sh
+  dc() { docker compose --env-file env/company.env --env-file env/company.private.env -f compose/compose.yaml "$@"; }
+  dc config --format json | yq -p=json '.services.temporal.image'
+  docker inspect --format '{{.Config.Image}}' "$(dc ps -q temporal)"
+  ```
+
 - 서버가 하나라 교체하는 동안 워크플로가 멈췄다가 이어짐. 이벤트는 inbox에 남음([ADR-0005](../decisions/0005-temporal-자체-운영.md))
 - 되돌리기는 `rollback temporal`. 서버만 한 마이너 전으로 돌리고 스키마는 새 버전으로 둠. 전 이미지가 공식 `temporalio/server`면 [권한 검사](../design/temporal.md#권한)도 없어지므로 원인을 고칠 때까지만 둠. Temporal은 이웃한 마이너 사이의 호환만 보장함([공식 절차](https://docs.temporal.io/self-hosted-guide/upgrade-server))
 - `numHistoryShards`는 바꾸지 않음

@@ -173,6 +173,9 @@ install_operator() {
   helm install "$1" "$chart/charts/$archive" -n "$ns" --create-namespace -f "$tmp/$1.yaml" --wait --timeout 180s >/dev/null
 }
 
+# Argo CD와 같이 서버 쪽 적용으로 한 번에
+as_argocd() { k apply --server-side --force-conflicts --field-manager=argocd-controller "$@"; }
+
 start_client() {
   cat >"$tmp/client.yaml" <<YAML
 apiVersion: v1
@@ -229,8 +232,11 @@ kind_starts_old_version() {
     (.. | select(tag == "!!str" and . == strenv(tools_next))) = strenv(tools)' "$tmp/company.yaml" >"$tmp/temporal.yaml"
   apply_certificates "$tmp/pki.yaml" &&
     wait_until 60 "Cluster 적용" k apply -f "$tmp/postgres.yaml" && k wait cluster/temporal-pg --for=condition=Ready --timeout=600s || return 1
-  # Argo CD와 같이 서버 쪽 적용으로 한 번에
-  k apply --server-side --field-manager=argocd-controller -f "$tmp/temporal.yaml" &&
+  # 이미지 정책이 먼저 있어도 첫 설치는 됨
+  helm template bot-platform "$chart" -n "$ns" --show-only templates/temporal/image-guard.yaml 2>"$tmp/helm" >"$tmp/guard.yaml" &&
+    kubectl apply -f "$tmp/guard.yaml" && kubectl wait --for=jsonpath='{.status.observedGeneration}'=1 --timeout=60s \
+      validatingadmissionpolicy bot-platform-temporal-image bot-platform-temporal-job-image || { cat "$tmp/helm"; return 1; }
+  as_argocd -f "$tmp/temporal.yaml" &&
     k wait job --all --for=condition=Complete --timeout=600s && runs "$server_first" "$tools_first" && start_client
 }
 # across는 옛 버전에서 시작해 되돌리기까지 끝난 뒤 신호를 받아 끝남
@@ -240,6 +246,29 @@ kind_flows_start() {
   progress 10 || { k exec client -- tail -n 20 /tmp/flow.err; return 1; }
 }
 
+guard_message='docs/runbooks/temporal-upgrade.sh upgrade로 먼저 올린 뒤'
+# renamed_jobs <매니페스트>: 떠 있는 Job과 겹치지 않는 이름의 Job. 거부하는 것이 정책인지 바꿀 수 없는 필드인지 가림
+renamed_jobs() { yq 'select(.kind == "Job") | .metadata.name += "-again"' "$1"; }
+# 버전 PR을 먼저 병합했을 때 Argo CD가 적용하는 것. 하나라도 받으면 스키마나 서버가 확인 없이 바뀜
+kind_refuses_unverified_images() {
+  local name
+  yq 'select(.metadata.labels."app.kubernetes.io/name" == "temporal")' "$tmp/company.yaml" >"$tmp/next.yaml"
+  for name in "${deployments[@]}"; do
+    name=bot-platform-temporal-$name yq 'select(.kind == "Deployment" and .metadata.name == strenv(name))' "$tmp/next.yaml" >"$tmp/one.yaml"
+    untouched "$guard_message" as_argocd -f "$tmp/one.yaml" || return 1
+  done
+  for name in schema namespace; do
+    renamed_jobs "$tmp/next.yaml" | name="^bot-platform-temporal-$name-" yq 'select(.metadata.name | test(strenv(name)))' >"$tmp/one.yaml"
+    untouched "$guard_message" k create -f "$tmp/one.yaml" || return 1
+  done
+}
+# 설정만 바꾼 재배포. 도는 워크플로를 건드리지 않게 API 서버의 판정만 봄
+kind_accepts_same_images() {
+  yq 'select(.kind != "Job") | with(select(.kind == "Deployment"); .spec.template.metadata.annotations.redeploy = "1") |
+    with(select(.kind == "ConfigMap"); .data.redeploy = "1")' "$tmp/temporal.yaml" >"$tmp/redeploy.yaml"
+  renamed_jobs "$tmp/temporal.yaml" >"$tmp/jobs.yaml"
+  as_argocd --dry-run=server -f "$tmp/redeploy.yaml" && k create --dry-run=server -f "$tmp/jobs.yaml"
+}
 kind_requires_backup() {
   untouched '완료된 기본 백업이 없음' script upgrade &&
     docs/runbooks/postgres-upgrade.sh backup temporal-pg && wait_until 60 "백업 확인" script check
@@ -359,12 +388,15 @@ kind_chart_applies_after_upgrade() {
   before=$(server_pods) || return 1
   yq 'select(.kind == "Job" and .metadata.name == "bot-platform-temporal-schema-*")' "$tmp/company.yaml" >"$tmp/job.yaml"
   yq 'select(.metadata.labels."app.kubernetes.io/name" == "temporal" and .kind != "Job")' "$tmp/company.yaml" >"$tmp/rest.yaml"
-  k apply --server-side --force-conflicts --field-manager=argocd-controller -f "$tmp/rest.yaml" || return 1
-  refused 'field is immutable' k apply --server-side --force-conflicts --field-manager=argocd-controller -f "$tmp/job.yaml" &&
+  as_argocd -f "$tmp/rest.yaml" || return 1
+  refused 'field is immutable' as_argocd -f "$tmp/job.yaml" &&
     k delete -f "$tmp/job.yaml" --wait && k create -f "$tmp/job.yaml" && k wait -f "$tmp/job.yaml" --for=condition=Complete --timeout=180s &&
     runs "$server_next" "$tools_next" || return 1
   after=$(server_pods) || return 1
   [ "$before" = "$after" ] || { echo "같은 이미지인데 파드가 바뀜"; diff <(echo "$before") <(echo "$after"); return 1; }
+  # 버전 PR을 병합하기 전에 다른 PR의 동기화가 전 이미지를 적용하려는 것
+  yq 'select(.kind == "Deployment")' "$tmp/temporal.yaml" >"$tmp/old.yaml"
+  untouched "$guard_message" as_argocd -f "$tmp/old.yaml"
 }
 kind_running_workflows_finish() {
   local got
@@ -392,7 +424,7 @@ diagnose() {
 
 run static_rehearsal_starts_one_minor_before static_jobs_are_recreated_by_argocd
 if [ "$mode" = all ]; then
-  scenario kind_starts_old_version kind_flows_start kind_requires_backup kind_refuses_skipped_minor kind_refuses_other_changes \
+  scenario kind_starts_old_version kind_flows_start kind_refuses_unverified_images kind_accepts_same_images kind_requires_backup kind_refuses_skipped_minor kind_refuses_other_changes \
     kind_refuses_while_schema_job_runs kind_failed_schema_stops kind_broken_server_returns_to_previous_image kind_upgrades_one_minor kind_rolls_back_once \
     kind_interrupted_upgrade_rolls_back kind_next_failure_keeps_this_version kind_chart_applies_after_upgrade kind_running_workflows_finish || diagnose
   [ ! -s "$tmp/measured" ] || cat "$tmp/measured"

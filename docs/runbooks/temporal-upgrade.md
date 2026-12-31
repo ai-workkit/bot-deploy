@@ -42,7 +42,7 @@
 | `tests/compose-upgrade.sh` | `server_first`, `tools_first`를 지금 운영 버전으로. 두 리허설이 함께 씀 |
 
 - 서버 이미지의 다이제스트는 브랜치에 push하면 발행됨([서버 이미지](../design/temporal.md#서버-이미지))
-- CI와 리뷰를 통과시키고 **병합하지 않음**. Argo CD의 데이터 Application은 자동 동기화라, 먼저 병합하면 백업과 마이너 간격을 확인하지 않은 채 스키마와 네 서비스가 함께 바뀜
+- CI와 리뷰를 통과시키고 **병합하지 않음**. Argo CD의 데이터 Application은 자동 동기화임. 먼저 병합하면 차트의 [정책](../design/temporal.md#이미지-정책)이 새 이미지를 거부해 동기화가 실패하고, 서버와 스키마는 그대로임. 이때는 아래 2와 3을 실행하면 다음 동기화가 통과함
 
 ## 2. 확인
 
@@ -97,6 +97,19 @@ docs/runbooks/temporal-upgrade.sh upgrade $VALUES
 2. 원인을 고친 뒤 `upgrade`를 다시 실행. 도구는 DB에 적힌 버전 다음부터 이어서 적용함
 3. 바로 고칠 수 없으면 전 서버로 둔 채 이슈를 만듦. 이미 적용된 표나 열을 손으로 되돌리지 않음
 
+### 긴급 패치
+
+보안이나 데이터 유실 수정을 나온 날 넣을 때. 병합만으로는 정책이 거부하므로 스크립트가 한 단계 더 들어감.
+
+1. 이미지 변경만 넣은 PR을 만들고 push해 서버 이미지의 다이제스트를 받음([바꿀 파일](#1-올릴-경로와-pr)). 같은 마이너의 패치는 여러 번 건너뛰어도 되고, 마이너가 다르면 하나씩
+2. 리뷰와 스테이징 리허설은 뒤로 미룰 수 있음. 누가 정했는지 PR에 적음
+3. PR의 브랜치에서 `check`. 26시간 안의 백업이 없다고 하면 `docs/runbooks/postgres-upgrade.sh backup temporal-pg`를 먼저 실행
+4. `upgrade`를 실행하고 [확인](#4-올린-뒤-확인)
+5. CI가 끝나면 PR을 병합. 이미지가 같아 정책을 통과함
+
+- 확인을 건너뛰는 옵션은 없음. 백업이나 WAL 아카이브가 멈춰 `check`가 실패하면 [그것부터](postgres/wal-archive-failure.md) 되살림
+- PR을 이미 병합했으면 동기화가 실패한 채로 둠. 3과 4를 실행한 뒤 `argocd app sync bot-platform-data`
+
 ## 4. 올린 뒤 확인
 
 ```sh
@@ -125,6 +138,7 @@ tctl workflow list -n bot-runtime --query 'ExecutionStatus = "Running"' --limit 
 docs/runbooks/temporal-upgrade.sh rollback
 ```
 
+- 스크립트로만 되돌림. `kubectl rollout undo`나 PR을 되돌린 커밋의 동기화는 정책이 거부할 수 있음
 - 이미지를 `upgrade`를 시작하기 전으로 돌림. 스키마는 새 버전 그대로. 바로 앞 마이너의 서버는 새 스키마에서 돎
 - 한 번 전까지만. 전 이미지는 Deployment의 주석 `bot-platform/temporal-previous-image`에 있고, 되돌리거나 다음 `upgrade`를 시작하면 지움
 - `upgrade`가 도중에 끊겨 서비스마다 이미지가 다를 때도 이 명령으로 맞춘 뒤 다시 올림
