@@ -192,6 +192,24 @@ external_options_apply() {
     [ "$(yq -r 'select(.metadata.name == "langfuse-app") | .spec.data[0].remoteRef.key' "$tmp/external.yaml")" = team/langfuse-app ]
 }
 
+# 페이로드 키 파일의 형식은 bot-runtime의 codec.Load가 받는 것. 틀리면 디스패처와 워커가 시작하지 않음
+random_codec_keyring_is_loadable() {
+  local/random-env.sh >"$tmp/random.env" && chmod 600 "$tmp/random.env" && rm -rf "$tmp/random" &&
+    secrets files --env "$tmp/random.env" --out "$tmp/random" >/dev/null || return 1
+  python3 - "$tmp/random/temporal-codec-keyring/keyring.json" <<'PY'
+import base64
+import json
+import re
+import sys
+
+ring = json.load(open(sys.argv[1], encoding="utf-8"))
+assert set(ring) == {"write", "keys"} and ring["write"] in ring["keys"], "write와 keys가 맞지 않음"
+for name, key in ring["keys"].items():
+    assert re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", name), "키 id 형식"
+    assert len(base64.b64decode(key, validate=True)) == 32, "키가 32바이트가 아님"
+PY
+}
+
 # 렌더링 결과가 참조하는 "<Secret> <키>". 볼륨처럼 Secret 전체를 쓰면 키는 *
 chart_refs() {
   local out=$tmp/render.yaml
@@ -602,7 +620,7 @@ secret_files_are_ignored_by_git() {
 ran=0 failed=0
 for t in files_hold_every_schema_key files_hold_env_values seaweedfs_config_matches_keys \
   files_and_folders_are_private k8s_and_files_hold_same_keys k8s_s3_config_adds_backup_account external_and_k8s_hold_same_keys \
-  external_template_builds_same_s3_config external_options_apply chart_refs_are_in_schema \
+  external_template_builds_same_s3_config external_options_apply random_codec_keyring_is_loadable chart_refs_are_in_schema \
   compose_refs_are_in_schema schema_keys_are_read_by_chart lost_chart_ref_is_rejected lost_compose_ref_is_rejected \
   chart_reading_pending_is_rejected generated_keys_are_made_and_read_by_chart \
   missing_keys_are_rejected env_file_must_be_0600 check_rejects_bad_files \
