@@ -22,3 +22,6 @@ ALTER ROLE bot_worker CONNECTION LIMIT 4;
 \set role bot_publisher
 \ir login.sql
 ALTER ROLE bot_publisher CONNECTION LIMIT 4;
+\set role bot_budget_api
+\ir login.sql
+ALTER ROLE bot_budget_api CONNECTION LIMIT 4;

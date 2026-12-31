@@ -32,6 +32,7 @@ services:
       - {source: bot-dispatcher-db-password, target: role-bot_dispatcher}
       - {source: bot-worker-db-password, target: role-bot_worker}
       - {source: bot-publisher-db-password, target: role-bot_publisher}
+      - {source: bot-budget-api-db-password, target: role-bot_budget_api}
       - {source: ontology-analyst-db-password, target: role-ontology_analyst}
       - {source: ontology-api-db-password, target: role-ontology_api}
       - {source: ontology-derive-db-password, target: role-ontology_derive}

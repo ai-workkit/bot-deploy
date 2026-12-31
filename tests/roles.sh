@@ -101,6 +101,8 @@ role_secrets() {
 # bot-runtime의 프로세스 <-> 역할 <-> 네트워크 구성요소. 게시기의 구성요소 이름은 egress 그룹 outbox
 runtime_processes=(gateway:bot_gateway:gateway dispatcher:bot_dispatcher:dispatcher worker:bot_worker:worker
   publisher:bot_publisher:outbox)
+# bot-runtime의 로그인 역할 전부. 예산 API(bot_budget_api)는 아직 배포하지 않아 네트워크 구성요소가 없음
+runtime_roles=(bot_gateway bot_dispatcher bot_worker bot_publisher bot_budget_api)
 
 runtime_processes_have_their_own_roles() {
   local entry role component pooler='{"cnpg.io/poolerName":"runtime-pooler-rw"}' secrets=()
@@ -122,7 +124,7 @@ runtime_processes_have_their_own_roles() {
 
 # 역할의 상한이 SQL과 차트에서 같고, 합이 풀의 상한과 max_connections 안이며, 풀이 파드를 모두 합쳐도 역할의 상한을 넘지 않음
 runtime_role_connections_fit() {
-  local target args entry role limit sum pool max pods share
+  local target args role limit sum pool max pods share
   for target in local company; do
     args=(-f "values-$target.yaml")
     [ "$target" = local ] || args+=(-f tests/fixtures/values/company-site.yaml)
@@ -134,8 +136,7 @@ runtime_role_connections_fit() {
     max=$(yq -N 'select(.kind == "Cluster" and .metadata.name == "runtime-pg") |
       .spec.postgresql.parameters.max_connections // "100"' "$tmp/$target.yaml")
     sum=0
-    for entry in "${runtime_processes[@]}"; do
-      IFS=: read -r _ role _ <<<"$entry"
+    for role in "${runtime_roles[@]}"; do
       limit=$(yq -N "select(.kind == \"DatabaseRole\" and .spec.name == \"$role\") | .spec.connectionLimit" "$tmp/$target.yaml")
       [[ $limit =~ ^[1-9][0-9]*$ ]] || { echo "$target $role: 상한이 없음: $limit"; return 1; }
       is "$limit" "$(sed -n "s/^ALTER ROLE $role CONNECTION LIMIT \([0-9]*\);/\1/p" sql/roles/create/runtime.sql)" || return 1
@@ -338,7 +339,7 @@ other_service_cannot_write() {
   local role
   for sql in "$proposal ('p2', 1, 1, 'a', 'b')" 'UPDATE approval_proposals SET run_err = NULL' 'DELETE FROM approval_proposals' \
     'TRUNCATE approval_proposals' "INSERT INTO approval_approvers VALUES ('p1', 'mallory')" 'SELECT * FROM approval_proposals'; do
-    for role in bot_runtime bot_gateway bot_dispatcher bot_worker bot_publisher; do
+    for role in bot_runtime "${runtime_roles[@]}"; do
       denied "$role" "$sql" || return 1
     done
   done
@@ -465,13 +466,11 @@ pgbouncer_requires_tls_and_service_role() {
 }
 
 runtime_roles_reject_each_others_password() {
-  local entry other role theirs
-  for entry in "${runtime_processes[@]}"; do
-    IFS=: read -r _ role _ <<<"$entry"
+  local role theirs
+  for role in "${runtime_roles[@]}"; do
     is "$role" "$(as "$role" 'SELECT current_user')" &&
       is "$role" "$(connect "$role" "$pooled dbname=runtime sslmode=verify-full" -c 'SELECT current_user')" || return 1
-    for other in "${runtime_processes[@]}"; do
-      IFS=: read -r _ theirs _ <<<"$other"
+    for theirs in "${runtime_roles[@]}"; do
       [ "$theirs" != "$role" ] || continue
       refuses 'password authentication failed' with_password_of "$theirs" "$role" 'host=runtime-pg-rw' &&
         refuses 'authentication failed' with_password_of "$theirs" "$role" 'host=pgbouncer port=6432' || return 1
@@ -487,8 +486,8 @@ gateway_sessions() { admin runtime -c "SELECT count(*) FROM pg_stat_activity WHE
 gateway_sessions_are() { [ "$(gateway_sessions)" = "$1" ]; }
 runtime_roles_are_capped() {
   local pids=() pid i rc=0
-  is '4|4|4|4' "$(admin runtime -c "SELECT string_agg(rolconnlimit::text, '|') FROM pg_roles
-    WHERE rolname IN ('bot_gateway', 'bot_dispatcher', 'bot_worker', 'bot_publisher')")" || return 1
+  is '4|4|4|4|4' "$(admin runtime -c "SELECT string_agg(rolconnlimit::text, '|') FROM pg_roles
+    WHERE rolname IN ('bot_gateway', 'bot_dispatcher', 'bot_worker', 'bot_publisher', 'bot_budget_api')")" || return 1
   # 풀을 거치면 상한보다 많이 보내도 오류 없이 기다림
   for i in 1 2 3 4 5 6 7 8; do
     connect bot_gateway "$pooled dbname=runtime sslmode=verify-full" -c 'SELECT pg_sleep(2)' >"$tmp/capped.$i" 2>&1 &
