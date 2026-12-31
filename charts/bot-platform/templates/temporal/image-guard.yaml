@@ -1,0 +1,90 @@
+{{- /* 이미지가 바뀌면 스키마 Job과 서버가 바로 새 버전으로 가므로 백업과 버전을 확인하는 스크립트만 바꿀 수 있게 함. 쿠버네티스 1.30부터
+  Web UI(component: web)는 상태가 없어 막지 않음 */ -}}
+{{- if .Values.tags.data }}
+{{- $server := printf "%s-temporal-image" .Release.Name }}
+{{- $job := printf "%s-temporal-job-image" .Release.Name }}
+{{- $message := "Temporal 이미지는 docs/runbooks/temporal-upgrade.sh upgrade로 먼저 올린 뒤 매니페스트를 적용함. 되돌릴 때는 rollback. 급한 패치의 순서는 docs/runbooks/temporal-upgrade.md의 「긴급 패치」" }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $server }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [apps]
+        apiVersions: [v1]
+        operations: [UPDATE]
+        resources: [deployments]
+  matchConditions:
+    # 라벨을 함께 지우거나 바꿔도 걸리도록 바꾸기 전의 라벨을 봄
+    - name: temporal
+      expression: >-
+        oldObject.metadata.?labels[?'app.kubernetes.io/name'].orValue('') == 'temporal' &&
+        oldObject.metadata.?labels[?'app.kubernetes.io/component'].orValue('') != 'web'
+  validations:
+    # 있던 컨테이너는 이름이 그대로이고, 이미지도 그대로이거나 스크립트가 적은 것
+    - expression: >-
+        oldObject.spec.template.spec.containers.all(before, object.spec.template.spec.containers.exists(after,
+        after.name == before.name && (after.image == before.image ||
+        object.metadata.?annotations[?'bot-platform/temporal-image'] == optional.of(after.image))))
+      message: {{ $message }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $server }}
+spec:
+  policyName: {{ $server }}
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ .Release.Namespace }}
+---
+# 스키마 Job은 서버와 함께 적용돼 서버만 막으면 스키마가 먼저 올라감. 새로 만드는 객체라 떠 있는 admintools의 이미지와 비교함
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $job }}
+spec:
+  failurePolicy: Fail
+  paramKind:
+    apiVersion: apps/v1
+    kind: Deployment
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [batch]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [jobs]
+    objectSelector:
+      matchLabels: {app.kubernetes.io/name: temporal}
+  variables:
+    - name: allowed
+      expression: >-
+        params.spec.template.spec.containers.map(c, c.image) +
+        [object.metadata.?annotations[?'bot-platform/temporal-image'].orValue('')]
+  validations:
+    - expression: >-
+        object.spec.template.spec.containers.all(c, c.image in variables.allowed) &&
+        object.spec.template.spec.?initContainers.orValue([]).all(c, c.image in variables.allowed)
+      message: {{ $message }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $job }}
+spec:
+  policyName: {{ $job }}
+  validationActions: [Deny]
+  # 첫 설치에는 admintools가 아직 없음
+  paramRef:
+    name: {{ .Release.Name }}-temporal-admintools
+    namespace: {{ .Release.Namespace }}
+    parameterNotFoundAction: Allow
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ .Release.Namespace }}
+{{- end }}

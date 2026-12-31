@@ -162,7 +162,7 @@ tests/pool.sh kind              # 주·대기 라우팅, 서비스 역할의 비
 
 사내 클러스터의 Postgres 이미지는 [업그레이드 런북](docs/runbooks/postgres-upgrade.md)대로 스크립트로 먼저 올리고 버전 PR을 나중에 병합한다. 차트의 정책이 다른 경로의 이미지 변경을 거부한다.
 
-Temporal 서버도 [업그레이드 런북](docs/runbooks/temporal-upgrade.md)대로 스크립트로 먼저 올리고 버전 PR을 나중에 병합한다. 여기에는 거부하는 정책이 없어, 먼저 병합하면 확인 없이 바뀐다.
+Temporal 서버도 [업그레이드 런북](docs/runbooks/temporal-upgrade.md)대로 스크립트로 먼저 올리고 버전 PR을 나중에 병합한다. 차트의 정책이 스크립트를 거치지 않은 서버, `admin-tools`, 스키마 Job의 이미지 변경을 거부한다.
 
 접속 TLS와 감사 로그 테스트도 같은 도구와 `openssl`이 필요하다.
 

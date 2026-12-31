@@ -467,7 +467,21 @@ bot-runtime의 워커는 아직 지표를 내지 않아 SDK 패널은 비어 있
 이슈 #37. 절차와 릴리스 추적은 [업그레이드 런북](../runbooks/temporal-upgrade.md), Compose는 [Compose 업그레이드](../runbooks/compose-upgrade.md#temporal).
 
 - 스키마 Job이 성공한 뒤 네 서비스를 하나씩 바꿈. 마이너를 건너뛰는 변경과 스키마 갱신 실패는 서버를 바꾸기 전에 멈춤
-- 스크립트를 거치지 않은 이미지 변경을 막는 정책은 없음. [Postgres](../runbooks/postgres-upgrade.md#이미지를-바꾸는-순서)와 다른 점
+- 스크립트를 거치지 않은 이미지 변경은 `templates/temporal/image-guard.yaml`의 정책이 거부함. [Postgres](../runbooks/postgres-upgrade.md#이미지를-바꾸는-순서)와 같은 방식
+
+### 이미지 정책
+
+| 대상 | 받는 조건 | 이유 |
+|---|---|---|
+| 네 서비스와 `admintools`의 Deployment 수정 | 이미지가 그대로이거나, 주석 `bot-platform/temporal-image`가 새 이미지와 같음 | 주석은 스크립트가 백업, 버전 간격, 스키마를 확인한 뒤 이미지와 같은 요청으로 적음 |
+| Temporal의 Job 만들기(스키마, 네임스페이스) | 이미지가 떠 있는 `admintools`와 같거나, 같은 주석이 있음 | Argo CD는 스키마 Job을 서버와 함께 시작함. 서버만 막으면 스키마가 확인 없이 먼저 올라감 |
+
+- 첫 설치는 통과함. Deployment는 수정만 보고, Job은 비교할 `admintools`가 아직 없으면 받음
+- 같은 이미지의 재배포, 설정과 레플리카 변경, 다시 띄우기는 이미지가 그대로라 통과함
+- 되돌리기는 스크립트의 `rollback`으로 함. `kubectl rollout undo`나 전 커밋의 동기화는 거부될 수 있음
+- Web UI는 상태가 없어 막지 않음
+- 실수를 막는 장치이고 권한이 아님. Deployment를 고칠 수 있는 사람은 주석도 적을 수 있고, 지웠다가 다시 만들면 수정으로 보지 않음
+- Compose에는 이런 거부 지점이 없음. 지키는 순서는 [Compose 업그레이드](../runbooks/compose-upgrade.md#temporal)
 
 ## 확인하지 못한 것
 
