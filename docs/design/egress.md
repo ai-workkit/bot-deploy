@@ -21,7 +21,7 @@ egress-<구성요소>(Envoy, 허용 목록) ──▶ 외부 호스트:443      
 |---|---|---|
 | `gateway` | Slack 이벤트 수신 | `slack.com`과 Socket Mode WebSocket 호스트 |
 | `worker` | 모델 호출, 에이전트 실행 | `api.anthropic.com` |
-| `outbox` | 결과 게시 | `slack.com`, `api.github.com` |
+| `outbox` | 결과 게시, 승인 버튼을 누른 사람에게 보내는 답 | `slack.com`, `api.github.com`, `hooks.slack.com` |
 | `guard` | 변경 토큰을 쥔 bot-guard 실행기 | `api.github.com` |
 | `obs` | 관측 일일 작업의 실패 알림([관측 구성](obs.md))과 [Postgres 경보](postgres.md#알림) | `hooks.slack.com` |
 

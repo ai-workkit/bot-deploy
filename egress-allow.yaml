@@ -16,6 +16,7 @@ groups:
   outbox:
     - {host: slack.com, why: "Web API(chat.postMessage)"}
     - {host: api.github.com, why: "PR 댓글"}
+    - {host: hooks.slack.com, why: "버튼을 누른 사람에게 보내는 답(response_url). 토큰 없음"}
   # bot-guard 실행기. 변경 토큰을 쥠. worker와 겹치는 호스트를 두지 않음
   guard:
     - {host: api.github.com, why: "이슈, PR, 저장소 변경"}
