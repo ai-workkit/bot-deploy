@@ -228,7 +228,7 @@ superuser_commands_pin_search_path() {
   found=$(git ls-files -z docs charts compose tools sql | xargs -0 awk -f tests/lib/superuser-psql.awk) || return 1
   is '' "$(grep '^open' <<<"$found")" &&
     # 찾는 규칙이 틀려 아무것도 못 찾아도 통과하지 않게 함
-    is 'docs/measurements/postgres-capacity.md docs/runbooks/compose-upgrade.sh docs/runbooks/postgres-upgrade.md docs/runbooks/postgres-upgrade.sh docs/runbooks/postgres/disk-full.md' \
+    is 'docs/measurements/postgres-capacity.md docs/runbooks/compose-upgrade.sh docs/runbooks/postgres-upgrade.md docs/runbooks/postgres-upgrade.sh docs/runbooks/postgres/disk-full.md docs/runbooks/temporal/restore.md' \
       "$(cut -d' ' -f2 <<<"$found" | tr -d : | LC_ALL=C sort -u | xargs)"
 }
 

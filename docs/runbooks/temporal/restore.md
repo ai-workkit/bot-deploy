@@ -51,11 +51,11 @@ dc up -d --wait temporal temporal-pg-backup
    ```sh
    since='2026-12-31 08:00:00+09'
    k exec -i "$(k get cluster runtime-pg -o jsonpath='{.status.currentPrimary}')" -c postgres -- \
-     psql -X -d runtime -v since="$since" -f - <docs/runbooks/temporal/rewind-cursor.sql   # A
+     env PGOPTIONS='-c search_path=pg_catalog' psql -X -d runtime -v since="$since" -f - <docs/runbooks/temporal/rewind-cursor.sql   # A
    ```
 
    ```sh
-   dc exec -T -u postgres runtime-pg psql -X -d runtime -v since="$since" -f - <docs/runbooks/temporal/rewind-cursor.sql   # C
+   dc exec -T -u postgres runtime-pg env PGOPTIONS='-c search_path=pg_catalog' psql -X -d runtime -v since="$since" -f - <docs/runbooks/temporal/rewind-cursor.sql   # C
    ```
 
    | 문구 | 할 일 |

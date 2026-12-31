@@ -216,7 +216,7 @@ rewind_refuses_bad_since() {
 2026-01-01 09:00:00+09|29일보다 오래됨
 CASES
 }
-rewind() { dc exec -T -u postgres runtime-pg psql -X -d runtime -v since="$1" -f - <$runbook/rewind-cursor.sql; }
+rewind() { dc exec -T -u postgres runtime-pg env PGOPTIONS='-c search_path=pg_catalog' psql -X -d runtime -v since="$1" -f - <$runbook/rewind-cursor.sql; }
 
 # 잃은 a4와 a5만 다시 시작하고, 남은 실행은 끝난 것까지 거부됨. 돌고 있는 디스패처를 그대로 두고 되돌림
 rewound_cursor_starts_only_lost_runs() {
