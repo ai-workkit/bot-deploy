@@ -34,4 +34,6 @@ scrape_configs:
     metric_relabel_configs:
       - action: keep
         source_labels: [__name__]
-        regex: "temporal_(activity|workflow_task)_schedule_to_start_latency_seconds_bucket|temporal_activity_execution_failed_total"
+        # go_*는 규칙이 읽지 않음. bot-runtime ADR-0001의 「다시 볼 조건」 2를 이 값으로 판정함
+        regex: "temporal_(activity|workflow_task)_schedule_to_start_latency_seconds_bucket|temporal_activity_execution_failed_total\
+          |go_sched_pauses_total_gc_seconds_bucket|go_cpu_classes_gc_total_cpu_seconds_total|go_cpu_classes_total_cpu_seconds_total"

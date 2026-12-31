@@ -86,7 +86,9 @@ scrape_configs:
     metric_relabel_configs:
       - action: keep
         source_labels: [__name__]
-        regex: "temporal_(activity|workflow_task)_schedule_to_start_latency_seconds_bucket|temporal_activity_execution_failed_total"
+        # go_*는 규칙이 읽지 않음. bot-runtime ADR-0001의 「다시 볼 조건」 2를 이 값으로 판정함
+        regex: "temporal_(activity|workflow_task)_schedule_to_start_latency_seconds_bucket|temporal_activity_execution_failed_total\
+          |go_sched_pauses_total_gc_seconds_bucket|go_cpu_classes_gc_total_cpu_seconds_total|go_cpu_classes_total_cpu_seconds_total"
   # 서버 컨테이너의 시작 시각. 서버는 자기 시작 시각을 내지 않아 kubelet에서 받음(alerts/temporal-tls.yaml)
   - job_name: temporal-server-start
     scrape_interval: 60s
