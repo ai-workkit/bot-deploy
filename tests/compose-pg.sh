@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Compose Postgres의 백업, 동기 대기, 수동 승격, 복구를 실제 컨테이너로 확인. runtime-pg 하나만 띄움
+# Compose Postgres의 백업, 동기 대기, 수동 승격, 복구를 실제 컨테이너로 확인
+# 인자가 없으면 runtime-pg 하나로 모든 단계를 봄
+# full은 네 클러스터를 승격한 서버에 전체 구성을 올림. 메모리 10GiB쯤과 비공개 서버 이미지가 필요함. 실패하면 로그를 out/compose-pg-full에 남김
 # 서버 두 대는 Compose 프로젝트 둘로 흉내 냄. 서로의 네트워크에는 닿지 못하고 중계기끼리만 네트워크 하나($id-wire)로 만남
 # Docker는 브리지 사이의 통신을 막으므로 같은 호스트에서 호스트 포트로는 만날 수 없음. 포트를 연 주소만 확인
 # docker, yq, openssl이 필요함. 만든 컨테이너·네트워크·볼륨은 끝날 때 지움. 앞 단계의 결과를 뒤에서 쓰므로 실패하면 멈춤
@@ -9,7 +11,9 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 
-for tool in docker yq openssl; do
+mode=${1:-pg}
+case $mode in pg | full) ;; *) echo "사용법: tests/compose-pg.sh [full]" >&2; exit 2 ;; esac
+for tool in docker yq openssl python3; do
   command -v "$tool" >/dev/null || { echo "${tool} 없음" >&2; exit 2; }
 done
 docker compose version >/dev/null 2>&1 || { echo "docker compose 없음" >&2; exit 2; }
@@ -105,9 +109,12 @@ setup() {
   done >"$work/dotenv"
   # pgpass의 구분 문자가 든 비밀번호도 되는지 봄
   sed -i.bak 's/^\(POSTGRES_REPLICATION_PASSWORD=\).*/\1p:w\\d/' "$work/dotenv"
+  # 전체 구성(full)에서만 씀. ci/compose/lib.sh의 make_secrets와 같은 값
+  sed -i.bak 's|^OBS_ALERT_WEBHOOK_URL=.*|OBS_ALERT_WEBHOOK_URL=https://hooks.slack.com/hook|' "$work/dotenv"
   chmod 600 "$work/dotenv"
   local/secrets.sh files --env "$work/dotenv" --out "$work/secrets" >/dev/null &&
-    compose/tls/certs.sh issue "$work/secrets" >/dev/null || return 1
+    compose/tls/certs.sh issue "$work/secrets" >/dev/null &&
+    compose/proxy/cert.sh issue "$work/secrets" webhook.localhost >/dev/null || return 1
 
   # 플랫폼 CA가 서명한 S3 저장소. 이름은 s3.test
   mkdir "$work/s3"
@@ -498,8 +505,8 @@ run_as() {
     eval "$2"
   )
 }
-backup_health() { docker inspect -f '{{.State.Health.Status}}' "$(dc "$1" ps -q runtime-pg-backup)"; }
-backup_unhealthy() { [ "$(backup_health "$1")" = unhealthy ]; }
+# backup_unhealthy <서버> [클러스터]
+backup_unhealthy() { [ "$(docker inspect -f '{{.State.Health.Status}}' "$(dc "$1" ps -q "${2:-runtime}-pg-backup")")" = unhealthy ]; }
 
 # slice_keeping <서버> <남길 서비스 정규식>: 나머지 서비스를 뺀 조각
 slice_keeping() {
@@ -509,12 +516,19 @@ slice_keeping() {
     >"$work/slice.yaml"
 }
 
+# 런북 3단계의 명령. 하나가 아니면 이유를 출력하고 실패
+app_start_command() {
+  local up
+  up=$(sed -n '/^### 3\./,/^### 4\./p' docs/runbooks/postgres-manual-promote.md | grep '^dc up ')
+  [ -n "$up" ] && [ "$(wc -l <<<"$up")" -eq 1 ] || { echo "런북 3단계의 dc up 명령이 하나가 아님: $up"; return 1; }
+  echo "$up"
+}
+
 # 승격하고 2분쯤 지나면 백업 컨테이너가 unhealthy. 그때 런북 3단계의 명령이 성공해야 함
-# 전체 서비스를 올리지는 않음. 실행은 Postgres와 PgBouncer만 남기고, 명령이 고르는 서비스는 전체 구성과 대조함
+# 전체 서비스를 올리는 것은 full이 봄. 여기서 실행은 Postgres와 PgBouncer만 남기고, 명령이 고르는 서비스는 전체 구성과 대조함
 app_starts_after_promotion() {
   local up want got n
-  up=$(sed -n '/^### 3\./,/^### 4\./p' docs/runbooks/postgres-manual-promote.md | grep '^dc up ')
-  [ -n "$up" ] && [ "$(wc -l <<<"$up")" -eq 1 ] || fail "런북 3단계의 dc up 명령이 하나가 아님: $up" || return 1
+  up=$(app_start_command) || fail "$up" || return 1
 
   slice_keeping b "$promoted" || return 1
 
@@ -732,9 +746,76 @@ restore_command_succeeds_without_standby() {
 # CI는 레지스트리에서 받고, 이미지를 미리 넣은 곳은 PULL=never
 pull=${PULL:-missing}
 
-ran=0
-start_time=$SECONDS
-for t in setup empty_volume_is_refused storage_certificate_is_verified local_values_back_up_to_one_repo \
+# ---------------------------------------------------------------- 승격한 서버의 전체 기동(full)
+
+clusters='runtime ontology temporal langfuse'
+
+every_cluster_replicates() {
+  local c backups=()
+  for c in $clusters; do backups+=("$c-pg-backup"); done
+  start a allow "${backups[@]}" postgres-peer && wire a && wire b && start b standby "${backups[@]}" postgres-peer || return 1
+  for c in $clusters; do
+    until_ok 60 dc a exec -T "$c-pg-backup" pg-ops sync-on >"$work/out" 2>&1 || { cat "$work/out"; fail "${c}: 동기 복제를 켜지 못함"; return; }
+  done
+}
+
+every_cluster_is_promoted() {
+  local c
+  dc a kill >/dev/null 2>&1
+  for c in $clusters; do
+    until_ok 60 dc b exec -T "$c-pg-backup" pg-ops promote --isolated "$(cat "$work/addr-a")" >"$work/out" 2>&1 ||
+      { cat "$work/out"; fail "${c}: 승격하지 못함"; return; }
+  done
+}
+
+# 서버 b에서 정상이 아닌 서비스를 이유와 함께 한 줄씩
+not_healthy() { tmp=$work run_as b '. ci/compose/lib.sh; all_healthy'; }
+only_backups_alert() {
+  local c
+  [ "$(not_healthy)" = "$(for c in $clusters; do echo "$c-pg-backup: running, unhealthy"; done | sort)" ] || return 1
+  for c in $clusters; do says '동기 대기 없음' dc b exec -T "$c-pg-backup" pg-ops health || return 1; done
+}
+ended() { ! kill -0 "$1" 2>/dev/null; }
+
+# b_runs <초> <명령>: 서버 b에서 실행. 계속 다시 시작하는 컨테이너가 있으면 up --wait가 끝나지 않아 기한을 둠
+b_runs() {
+  local pid
+  run_as b "$2" >"$work/out" 2>&1 &
+  pid=$!
+  until_ok "$1" ended "$pid" || { kill "$pid"; echo "시간 초과($1초): $2" >>"$work/out"; return 124; }
+  wait "$pid"
+}
+
+# 두 번 실행하는 이유는 app_starts_after_promotion과 같음
+everything_starts_after_promotion() {
+  local up n t0 c
+  up=$(app_start_command) || fail "$up" || return 1
+  echo PROXY_HTTPS_PORT=0 >>"$work/b.env"
+  for n in 1 2; do
+    for c in $clusters; do
+      until_ok 240 says '동기 대기 없음' dc b exec -T "$c-pg-backup" pg-ops health || fail "${c}: 동기 대기 없음 경보가 없음" || return 1
+      until_ok 60 backup_unhealthy b "$c" || fail "${c}: 백업 컨테이너가 unhealthy가 아님" || return 1
+    done
+    t0=$SECONDS
+    b_runs 1200 "$up" || { cat "$work/out"; not_healthy; fail "승격 뒤 ${n}번째 전체 기동이 실패함: $up"; return; }
+    echo "측정: 승격 뒤 ${n}번째 전체 기동 $((SECONDS - t0))초"
+    # 앱은 모두 정상이고 백업 컨테이너의 경보만 남음
+    until_ok 240 only_backups_alert || { not_healthy; fail "정상이 아닌 서비스가 백업 컨테이너 넷과 다름"; return; }
+  done
+  for c in $clusters; do
+    [ "$(dc b exec -T -u postgres "$c-pg" psql -XAtqc 'SELECT pg_is_in_recovery()')" = f ] || fail "${c}: 주 서버가 아님" || return 1
+  done
+}
+
+# 런북이 백업 컨테이너를 빼는 이유. 빼지 않은 명령은 같은 서버에서 실패함
+waiting_for_backups_fails() {
+  only_backups_alert || { not_healthy; fail "백업 컨테이너의 경보만 남은 상태가 아님"; return; }
+  ! b_runs 600 'dc up -d --wait' || fail "백업 컨테이너를 기다렸는데 성공함" || return 1
+  grep -E 'pg-backup.* is unhealthy' "$work/out" || { cat "$work/out"; fail "실패한 이유가 백업 컨테이너가 아님"; }
+}
+
+steps=(setup every_cluster_replicates every_cluster_is_promoted everything_starts_after_promotion waiting_for_backups_fails)
+[ "$mode" = full ] || steps=(setup empty_volume_is_refused storage_certificate_is_verified local_values_back_up_to_one_repo \
   server_reaps_orphans_and_stops_cleanly primary_backs_up_to_both_repos \
   second_backup_is_differential repo_is_encrypted archives_within_archive_timeout audits_ddl serves_verified_tls \
   verify_detects_corruption check_failure_is_reported \
@@ -746,7 +827,11 @@ for t in setup empty_volume_is_refused storage_certificate_is_verified local_val
   old_primary_returns_as_standby \
   records_restore_points remote_restore_recovers_latest containers_keep_secrets_out_of_inspect \
   point_in_time_restore_stops_at_target restore_rejects_wrong_time \
-  restore_command_succeeds_without_standby; do
+  restore_command_succeeds_without_standby)
+
+ran=0
+start_time=$SECONDS
+for t in "${steps[@]}"; do
   ran=$((ran + 1))
   t0=$SECONDS
   if "$t" >"$work/result" 2>&1; then
@@ -755,6 +840,7 @@ for t in setup empty_volume_is_refused storage_certificate_is_verified local_val
   else
     echo "FAIL $t"
     sed 's/^/    /' "$work/result"
+    [ "$mode" != full ] || tmp=$work run_as b '. ci/compose/lib.sh; save_logs out/compose-pg-full'
     exit 1
   fi
 done

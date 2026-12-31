@@ -342,7 +342,7 @@ func NewAuthorizer(logger log.Logger, metrics metrics.Handler) authorization.Aut
 | 파일 | 변경 |
 |---|---|
 | `.github/workflows/ci.yml` | 잡 `temporal-authz`: `go test -race ./...`(작업 폴더 `temporal-server`), `shellcheck -x`, `tests/temporal-authz.sh`. 권한과 로그인은 아래 줄과 같음 |
-| 같은 파일의 `temporal`, `temporal-mtls`, `temporal-monitor`, `temporal-persistence`, `temporal-shards`, `pg-security`, `egress-components` | 잡 권한 `contents: read`, `packages: read`와 `docker login ghcr.io` |
+| 같은 파일의 `compose-pg-full`, `temporal`, `temporal-mtls`, `temporal-monitor`, `temporal-persistence`, `temporal-shards`, `pg-security`, `egress-components` | 잡 권한 `contents: read`, `packages: read`와 `docker login ghcr.io` |
 | `compose-smoke.yml`, `kind-smoke.yml`, `local.yml` | 같음 |
 
 - 패키지는 처음 발행하면 비공개([GitHub 문서](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility)). 저장소에 연결된 패키지는 그 저장소의 워크플로가 `GITHUB_TOKEN`으로 받을 수 있음([GitHub 문서](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry))
