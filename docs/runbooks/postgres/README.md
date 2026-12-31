@@ -44,6 +44,7 @@
 | 잘못된 쓰기나 마이그레이션 | [시점 복구](../postgres-cnpg-restore.md), C는 [백업 복구](../postgres-compose-restore.md#특정-시각으로-복구) | A, C |
 | 서버를 잃음 | [수동 승격](../postgres-manual-promote.md), 1대면 [백업 복구](../postgres-compose-restore.md) | C |
 | 데이터센터를 잃음 | [데이터센터 전환](../postgres-dr.md) | A |
+| `temporal-pg`나 `runtime-pg`를 복구한 뒤 빠진 봇 실행 | [디스패처 맞추기](../temporal/restore.md) | A, C |
 | 버전을 올리다 실패 | [업그레이드](../postgres-upgrade.md), C는 [Compose 업그레이드](../compose-upgrade.md), Temporal은 [서버 업그레이드](../temporal-upgrade.md) | A, C |
 | 공용 PG의 장애 | [운영 팀 연락과 우리 쪽 확인](shared-pg.md) | B |
 
