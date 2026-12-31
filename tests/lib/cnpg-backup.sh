@@ -19,6 +19,11 @@ wait_until() {
   done
 }
 
+# 파드에서 부르는 Temporal 클라이언트의 frontend 주소. 끝의 점까지 있어야 클러스터 DNS가 모두 답함
+# 짧은 이름이면 gRPC가 주소와 함께 찾는 SRV(_grpclb._tcp.)와 TXT(_grpc_config.)가 러너의 바깥 DNS까지 가고,
+# 그 답이 늦으면 서버가 준비돼 있어도 명령이 5초 만에 실패함(docs/design/temporal.md 「이름 풀이」)
+temporal_address() { echo "bot-platform-temporal-frontend.$ns.svc.cluster.local.:7233"; }
+
 # preload_images <versions.yaml의 이름...>: cert-manager와 함께 노드에 적재
 preload_images() {
   names=$* yq '{"images": [.images[] | select(.name as $n | (strenv(names) | split(" ")) | contains([$n]))],

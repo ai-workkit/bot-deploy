@@ -76,7 +76,7 @@ case "$*" in
   "wait clickhousecluster,"*) ! fault clickhouse-not-ready ;;
   "rollout status deployment/bot-platform-temporal-frontend "*) ! fault temporal-not-rolled-out ;;
   "rollout status deployment.apps/web "*) ! fault workload-not-ready ;;
-  "exec deployment/bot-platform-temporal-admintools -- temporal operator cluster health")
+  "exec deployment/bot-platform-temporal-admintools -- temporal operator cluster health --address bot-platform-temporal-frontend.bot-platform.svc.cluster.local.:7233")
     if fault temporal-unreachable; then echo "context deadline exceeded" >&2; exit 1; fi
     if fault temporal-not-serving; then echo NOT_SERVING; else echo SERVING; fi
     ;;

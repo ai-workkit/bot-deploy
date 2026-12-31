@@ -605,7 +605,7 @@ spec:
       image: $(image admin-tools)
       command: [sleep, infinity]
       env:
-        - {name: TEMPORAL_ADDRESS, value: "bot-platform-temporal-frontend:7233"}
+        - {name: TEMPORAL_ADDRESS, value: "$(temporal_address)"}
         - {name: TEMPORAL_TLS_SERVER_NAME, value: temporal-frontend}
         - {name: TEMPORAL_TLS_SERVER_CA_CERT_PATH, value: /tls/temporal-frontend-tls/ca.crt}
         - {name: TEMPORAL_TLS_CLIENT_CERT_PATH, value: /tls/temporal-frontend-tls/tls.crt}
