@@ -37,7 +37,7 @@
 | `compose/postgres.yaml` | `runtime-pg`, `ontology-pg`, `temporal-pg`, `langfuse-pg`. #28이 `<이름>-pg-backup` 넷, `backup-relay`, `pgbackrest-files`를, #24가 `runtime-pg-roles`, `ontology-pg-roles`를 더함 | 구현 | #28, #24 |
 | `compose/pg-exporter.yaml`, `compose/monitor/prometheus.yaml` | `<이름>-pg-exporter` 넷, `node-exporter`, `prometheus`, `alertmanager`, 일회성 `monitor-owner`([모니터링](../postgres.md#모니터링과-경보)). #9가 `tls-probe`([만료 경보](../tls.md#만료-경보))를 더함 | #26이 만듦 | #26 |
 | `compose/postgres/pair.yaml` | `postgres-peer`. 서버 2대 구성에서만 `-f`로 더함 | #28이 만듦 | #28 |
-| `compose/data.yaml` | `temporal-schema`, `temporal`, `temporal-namespaces`, `temporal-ui`, `opensearch`, `pg-audit-index`, `pg-audit`([감사 로그](../postgres.md#감사-로그)) | 구현 | #32, #33, #34 |
+| `compose/data.yaml` | `temporal-schema`, `temporal`, `temporal-namespaces`, `temporal-ui`, `opensearch`, `opensearch-accounts`([계정](../opensearch.md#계정)), `pg-audit-index`, `pg-audit`([감사 로그](../postgres.md#감사-로그)) | 구현 | #32, #33, #34 |
 | `compose/pgbouncer.yaml` | `pgbouncer` | `services.yaml`에 구현. #25가 파일을 나눔 | #25 |
 | `compose/services.yaml` | `secrets-owner` | 구현 | #14. 봇 서비스가 여기에 들어감 |
 | `compose/obs.yaml` | `otel-collector`, `langfuse-web`, `langfuse-worker`, `clickhouse`, `clickhouse-keeper`, `valkey`, `seaweedfs`, `obs-daily`, 일회성 `otel-probe`, `langfuse-buckets`([관측 구성](../obs.md)) | main에 있으면 아래 규칙에 맞게 고침, 없으면 빈 파일 | #13 |
@@ -124,7 +124,7 @@ networks:
 
 | uid | Secret |
 |---|---|
-| 1000 | `temporal-pg-app`, `temporal-internode-tls`, `temporal-frontend-tls`, `temporal-web-tls`, `temporal-web-oidc`, `opensearch-admin` |
+| 1000 | `temporal-pg-app`, `temporal-internode-tls`, `temporal-frontend-tls`, `temporal-web-tls`, `temporal-web-oidc`, `opensearch-admin`, `opensearch-ontology-indexer`, `opensearch-ontology-api` |
 | 1001 | `langfuse-app`, `langfuse-pg-app`, `langfuse-redis-auth`, `langfuse-clickhouse`, `langfuse-s3`, `langfuse-oidc` |
 | 101 | `edge-tls`(#11이 만드는 프록시 인증서) |
 | 바꾸지 않음 | `runtime-pg-app`, `ontology-pg-app`, 서비스 역할의 `*-db`, `*-pg-server-tls`, `pgbouncer-tls`, `postgres-replication`, `postgres-backup-cipher`, `postgres-backup-s3`. root로 시작하는 컨테이너만 읽음 |
@@ -372,7 +372,7 @@ services:
           done
         }
         own 101 edge-tls
-        own 1000 temporal-pg-app temporal-internode-tls temporal-frontend-tls temporal-web-tls temporal-web-oidc opensearch-admin
+        own 1000 temporal-pg-app temporal-internode-tls temporal-frontend-tls temporal-web-tls temporal-web-oidc opensearch-admin opensearch-ontology-indexer opensearch-ontology-api
         own 1001 langfuse-app langfuse-pg-app langfuse-redis-auth langfuse-clickhouse langfuse-s3 langfuse-oidc
     restart: "no"
     network_mode: none

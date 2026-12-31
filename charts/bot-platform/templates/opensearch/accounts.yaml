@@ -1,0 +1,68 @@
+{{- /* 대기 데이터센터에는 OpenSearch가 없음 */ -}}
+{{- if and .Values.tags.data (ne (toString .Values.workloads.enabled) "false") }}
+{{- $labels := dict "app.kubernetes.io/name" "opensearch-accounts" "app.kubernetes.io/instance" .Release.Name }}
+{{- $files := print .Template.BasePath "/opensearch/_" }}
+{{- /* compose/data.yaml도 아래 세 파일을 그대로 읽으므로 템플릿 구문을 넣지 않음 */}}
+{{- $data := dict
+  "accounts.sh" (include (print $files "accounts.sh.tpl") .)
+  "ontology-indexer.json" (include (print $files "ontology-indexer.json.tpl") .)
+  "ontology-api.json" (include (print $files "ontology-api.json.tpl") .) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: opensearch-accounts
+  namespace: {{ .Release.Namespace }}
+data: {{- toYaml $data | nindent 2 }}
+---
+# 설치하고 올릴 때마다 돌아 바뀐 비밀번호와 역할을 다시 적음
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: opensearch-accounts
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels: {{- toYaml $labels | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: accounts
+          image: {{ include "bot-platform.image" .Values.opensearch.image }}
+          command: [bash, -o, pipefail, /etc/opensearch-accounts/accounts.sh]
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 64Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: config, mountPath: /etc/opensearch-accounts, readOnly: true}
+            {{- range $account := list "admin" "ontology-indexer" "ontology-api" }}
+            - {name: {{ $account }}, mountPath: /run/secrets/opensearch-{{ $account }}, readOnly: true}
+            {{- end }}
+      volumes:
+        - name: config
+          configMap: {name: opensearch-accounts}
+        {{- range $account := list "admin" "ontology-indexer" "ontology-api" }}
+        - name: {{ $account }}
+          secret:
+            secretName: opensearch-{{ $account }}
+            defaultMode: 0440
+            items: [{key: password, path: password}]
+        {{- end }}
+{{- end }}

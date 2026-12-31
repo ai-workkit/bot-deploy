@@ -595,6 +595,24 @@ jobs:
       - run: shellcheck -x docs/runbooks/temporal-upgrade.sh tests/temporal-upgrade.sh
       - run: tests/temporal-upgrade.sh
 
+  opensearch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.1
+      - name: 의존성 받기
+        run: |
+          helm repo add temporal https://go.temporal.io/helm-charts
+          helm repo add langfuse https://langfuse.github.io/langfuse-k8s
+          helm repo add opensearch https://opensearch-project.github.io/helm-charts
+          helm dependency build charts/bot-platform
+      - run: shellcheck tests/opensearch.sh
+      - run: shellcheck -s bash charts/bot-platform/templates/opensearch/_accounts.sh.tpl
+      - run: tests/opensearch.sh
+
   temporal-authz:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

@@ -74,5 +74,5 @@ compose/tls/certs.sh check <디렉터리>
 
 ## 남은 것
 
-- OpenSearch 데모 인증서 교체([우산 차트 계약](tasks/dp-umbrella.md))
+- OpenSearch 데모 인증서 교체([우산 차트 계약](tasks/dp-umbrella.md)). 그때까지 [계정의 경계](opensearch.md#남은-위험)가 네트워크 정책에 기댐
 - Langfuse, ClickHouse, OTel Collector, OpenSearch 구간의 TLS

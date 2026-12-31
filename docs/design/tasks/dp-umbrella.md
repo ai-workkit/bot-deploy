@@ -151,6 +151,7 @@
 | `langfuse-clickhouse` | `password` | `langfuse.clickhouse.auth.existingSecret`, `existingSecretKey: password` | `dp.secrets` |
 | `langfuse-s3` | `accessKey`, `secretKey`, `seaweedfs_s3_config` | `langfuse.s3.auth.existingSecret`(`rootUserSecretKey: accessKey`, `rootPasswordSecretKey: secretKey`), `langfuse.s3.allInOne.s3.existingConfigSecret` | `dp.secrets` |
 | `opensearch-admin` | `password` | `opensearch.extraEnvs`의 `OPENSEARCH_INITIAL_ADMIN_PASSWORD` | `dp.secrets` |
+| `opensearch-ontology-indexer`, `opensearch-ontology-api` | `password` | `templates/opensearch/accounts.yaml` | [OpenSearch](../opensearch.md#계정) |
 
 - 이름을 비워 두면 Langfuse 차트가 무작위 값을 만듦. 클러스터 조회가 없는 `helm template`과 Argo CD에서는 렌더링할 때마다 값이 바뀜
 - 예외 하나: 내장 SeaweedFS 차트가 SFTP용 Secret `bot-platform-s3-sftp-secret`을 항상 만듦. SFTP를 켜지 않아 읽는 파드가 없고 끄는 값도 없음

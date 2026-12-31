@@ -207,6 +207,28 @@ services:
       start_period: 2m
     deploy: {resources: {limits: {cpus: "${OPENSEARCH_CPUS:?}", memory: "${OPENSEARCH_MEMORY:?}", pids: 1024}}}
 
+  # 온톨로지의 색인기와 API가 쓸 계정과 역할(docs/design/opensearch.md 「계정」)
+  opensearch-accounts:
+    <<: *common
+    labels: {bot-platform.config: "b3429e1663cb"}
+    image: docker.io/opensearchproject/opensearch:3.10.1@sha256:e4376b22e50c281676aba06a35eefcb28c6481d956ac751c71f2a4551eb4a108
+    restart: "no"
+    entrypoint: [bash, -o, pipefail, /etc/opensearch-accounts/accounts.sh]
+    read_only: true
+    configs:
+      - {source: opensearch-accounts-script, target: /etc/opensearch-accounts/accounts.sh}
+      - {source: opensearch-ontology-indexer-role, target: /etc/opensearch-accounts/ontology-indexer.json}
+      - {source: opensearch-ontology-api-role, target: /etc/opensearch-accounts/ontology-api.json}
+    secrets:
+      - {source: opensearch-admin-password, target: /run/secrets/opensearch-admin/password}
+      - {source: opensearch-ontology-indexer-password, target: /run/secrets/opensearch-ontology-indexer/password}
+      - {source: opensearch-ontology-api-password, target: /run/secrets/opensearch-ontology-api/password}
+    depends_on:
+      opensearch: {condition: service_healthy}
+      secrets-owner: {condition: service_completed_successfully}
+    networks: [app]
+    deploy: {resources: {limits: {cpus: "0.25", memory: 64M, pids: 32}}}
+
   # 보관 정책과 색인 설정을 첫 기록보다 먼저 등록
   pg-audit-index:
     <<: *common
@@ -245,6 +267,8 @@ services:
       - ${PG_AUDIT_DATA:?}:/var/lib/otelcol
     depends_on:
       pg-audit-index: {condition: service_completed_successfully}
+      # 기다리는 서비스가 없는 일회성 컨테이너는 up --wait를 실패로 만듦. 색인기를 더하는 PR이 색인기로 옮김
+      opensearch-accounts: {condition: service_completed_successfully}
       otel-probe: {condition: service_completed_successfully}
       secrets-owner: {condition: service_completed_successfully}
     networks: [app]
@@ -259,6 +283,12 @@ services:
 configs:
   pg-audit-collector:
     file: postgres/audit.yaml
+  opensearch-accounts-script:
+    file: ../charts/bot-platform/templates/opensearch/_accounts.sh.tpl
+  opensearch-ontology-indexer-role:
+    file: ../charts/bot-platform/templates/opensearch/_ontology-indexer.json.tpl
+  opensearch-ontology-api-role:
+    file: ../charts/bot-platform/templates/opensearch/_ontology-api.json.tpl
   pg-audit-index-script:
     file: ../charts/bot-platform/templates/pg-security/_audit-index.sh.tpl
   pg-audit-retention:
@@ -450,6 +480,10 @@ secrets:
     file: ${BOT_SECRETS_DIR:?}/temporal-web-tls/ca.crt
   opensearch-admin-password:
     file: ${BOT_SECRETS_DIR:?}/opensearch-admin/password
+  opensearch-ontology-indexer-password:
+    file: ${BOT_SECRETS_DIR:?}/opensearch-ontology-indexer/password
+  opensearch-ontology-api-password:
+    file: ${BOT_SECRETS_DIR:?}/opensearch-ontology-api/password
 
 volumes:
   # temporal이 쓰고 node-exporter가 읽는 시작 시각
