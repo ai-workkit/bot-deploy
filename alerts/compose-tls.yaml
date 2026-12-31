@@ -1,0 +1,22 @@
+# 서비스가 지금 내주는 인증서의 만료. Compose의 Prometheus만 읽음. 쿠버네티스는 cert-manager의 지표로 같은 이름의 경보를 냄(templates/tls/alerts.yaml)
+# Temporal 서버의 인증서는 temporal-tls.yaml이 봄. 설명은 docs/design/tls.md 「만료 경보」
+groups:
+  - name: bot-platform-compose-tls
+    rules:
+      # 만료 30일 전에 다시 발급하므로 여기까지 왔으면 발급이 멈췄거나, 발급하고 서비스를 다시 띄우지 않은 것
+      - alert: CertificateExpiresWithin14Days
+        expr: max by (name) (bot_tls_certificate_not_after_seconds) - time() < 14 * 86400
+        for: 1h
+        labels: {severity: ticket}
+        annotations:
+          summary: "인증서 {{ $labels.name }} 만료까지 14일 미만. 다시 발급하고 그 서비스를 다시 띄웠는지 확인"
+      # 위 경보는 값이 없으면 울리지 않음. 마지막 줄은 tls-probe가 멈춰 옛 파일만 남은 경우
+      - alert: CertificateExpiryUnknown
+        expr: |
+          max by (name) (bot_tls_probe_success) == 0
+          or absent(bot_tls_probe_success)
+          or time() - max(node_textfile_mtime_seconds{file=~".*/tls-probe\\.prom"}) > 3600
+        for: 1h
+        labels: {severity: ticket}
+        annotations:
+          summary: "{{ with $labels.name }}{{ . }}: {{ end }}서비스가 내주는 인증서의 만료 시각을 1시간 넘게 읽지 못함. tls-probe의 로그를 확인"

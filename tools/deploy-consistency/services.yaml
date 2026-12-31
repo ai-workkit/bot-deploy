@@ -117,4 +117,5 @@ single:
   - {compose: backup-relay, image: haproxy, why: 원격 백업 저장소로 나가는 길. 쿠버네티스는 네트워크 정책이 맡음}
   - {compose: "*-pg-exporter", image: postgres-exporter, why: 쿠버네티스는 CNPG 인스턴스에 든 exporter}
   - {compose: node-exporter, image: node-exporter, why: 볼륨 사용률과 백업 나이. 쿠버네티스는 kubelet과 Barman 플러그인의 지표}
+  - {compose: tls-probe, image: postgresql, why: 서비스가 내주는 인증서의 만료 시각. 쿠버네티스는 cert-manager의 지표(#9)}
   - {compose: monitor-owner, image: busybox, why: 지표 볼륨의 소유자를 맞춤. 쿠버네티스는 fsGroup}

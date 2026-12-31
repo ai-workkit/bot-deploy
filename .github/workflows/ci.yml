@@ -404,6 +404,8 @@ jobs:
           helm dependency build charts/bot-platform
       - run: shellcheck compose/tls/certs.sh tests/tls.sh
       - run: tests/tls.sh
+      - run: shellcheck compose/monitor/tls-probe.sh tests/tls-probe.sh
+      - run: tests/tls-probe.sh
 
   migrate:
     runs-on: ubuntu-24.04

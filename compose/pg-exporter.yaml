@@ -1,4 +1,4 @@
-# Postgres 지표 수집과 경보. 규칙과 알림 설정은 Helm과 같은 alerts/의 파일. 설명은 docs/design/postgres.md 「모니터링과 경보」
+# 지표 수집과 경보. 규칙과 알림 설정은 Helm과 같은 alerts/의 파일이고 compose-tls.yaml만 Compose 전용. 설명은 docs/design/postgres.md 「모니터링과 경보」
 x-common: &common
   restart: unless-stopped
   read_only: true
@@ -57,6 +57,7 @@ services:
       - --collector.textfile.directory=/metrics
       - --collector.textfile.directory=/metrics-temporal-start
       - --collector.textfile.directory=/metrics-internode-ca
+      - --collector.textfile.directory=/metrics-tls
     volumes:
       # certs.sh issue가 쓰는 internode CA의 갱신 시각. 비밀값이 아니라 secrets에 두지 않음
       - type: bind
@@ -66,6 +67,7 @@ services:
         bind: {create_host_path: false}
       - pg-metrics:/metrics:ro
       - temporal-start:/metrics-temporal-start:ro
+      - tls-metrics:/metrics-tls:ro
       - ${RUNTIME_PG_DATA:?}:/volumes/runtime-pg/data:ro
       - ${RUNTIME_PG_WAL:?}:/volumes/runtime-pg/wal:ro
       - ${ONTOLOGY_PG_DATA:?}:/volumes/ontology-pg/data:ro
@@ -84,6 +86,27 @@ services:
       start_period: 10s
     deploy: {resources: {limits: {cpus: "0.25", memory: 64M, pids: 64}}}
 
+  # Postgres 넷, PgBouncer, 프록시가 내주는 인증서의 만료 시각. 서비스를 기다리지 않음. 답하지 않는 것도 경보의 대상
+  tls-probe:
+    <<: *common
+    labels: {bot-platform.config: "30eb1a060d26"}
+    # openssl이 든 이미지라 씀
+    image: ghcr.io/cloudnative-pg/postgresql:18.7-202612210809-standard-trixie@sha256:098d55e73d851849dc7eb0cc4d7f2c93c33c57696bcccccedbde746641e21b54
+    # 볼륨의 소유자인 root. cap_drop으로 다른 권한은 없음
+    user: root
+    entrypoint: [bash, /usr/local/bin/tls-probe]
+    configs: [{source: tls-probe, target: /usr/local/bin/tls-probe}]
+    volumes: ["tls-metrics:/var/lib/bot-tls-metrics"]
+    networks: [data, app]
+    healthcheck:
+      # 두 번 넘게 거르면 실패
+      test: [CMD, sh, -c, '[ -n "$$(find /var/lib/bot-tls-metrics/tls-probe.prom -mmin -12)" ]']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 90s
+    deploy: {resources: {limits: {cpus: "0.25", memory: 64M, pids: 32}}}
+
   monitor-owner:
     <<: *common
     image: docker.io/library/busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
@@ -99,7 +122,7 @@ services:
   # Postgres나 exporter를 기다리지 않음. 떠 있지 않은 것이 경보의 대상
   prometheus:
     <<: *common
-    labels: {bot-platform.config: "f11c024fd322"}
+    labels: {bot-platform.config: "8684496f0f48"}
     image: docker.io/prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     user: "1001:1001"
     command:
@@ -113,6 +136,7 @@ services:
       - {source: capacity-alerts, target: /etc/prometheus/rules/capacity.yaml}
       - {source: temporal-tls-alerts, target: /etc/prometheus/rules/temporal-tls.yaml}
       - {source: temporal-alerts, target: /etc/prometheus/rules/temporal.yaml}
+      - {source: compose-tls-alerts, target: /etc/prometheus/rules/compose-tls.yaml}
     volumes: ["${PROMETHEUS_DATA:?}:/prometheus"]
     depends_on:
       monitor-owner: {condition: service_completed_successfully}
@@ -158,6 +182,10 @@ configs:
     file: ../alerts/temporal-tls.yaml
   temporal-alerts:
     file: ../alerts/temporal.yaml
+  compose-tls-alerts:
+    file: ../alerts/compose-tls.yaml
+  tls-probe:
+    file: monitor/tls-probe.sh
   alertmanager-config:
     file: ../alerts/alertmanager.yaml
   alertmanager-entrypoint:
@@ -168,3 +196,5 @@ configs:
 volumes:
   prometheus-data:
   alertmanager-data:
+  # tls-probe가 쓰고 node-exporter가 읽는 인증서 만료 시각
+  tls-metrics:
