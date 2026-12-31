@@ -646,18 +646,48 @@ STUB
   [ ! -e "$dir/patched" ] || { echo "남은 파일이 있으면 대기 데이터센터에서 뗌"; return 1; }
 }
 
-# run_runbook <## 제목>...: 「명령 준비」의 함수와 각 절의 명령을 한 셸에서 실행
+# run_runbook <파일> <## 제목>...: 「명령 준비」의 함수와 각 절의 명령을 한 셸에서 실행
 run_runbook() {
-  local section
+  local file=$1 section
+  shift
   {
     printf 'set -e\n'
     runbook_sh docs/runbooks/postgres/README.md "명령 준비" | sed -n '/^pg=/,/^sql() /p' | sed "s/^pg=.*/pg=$pg/"
     for section in "$@"; do
-      runbook_sh "$bypass" "$section" || { echo "런북에 없는 절: $section" >&2; return 1; }
+      runbook_sh "$file" "$section" || { echo "런북에 없는 절: $section" >&2; return 1; }
     done
   } >"$tmp/runbook.sh" || return 1
   # 런북의 대기 반복이 끝나지 않으면 끊음
   (cd "$tmp" && perl -e 'alarm shift; exec @ARGV' 900 bash runbook.sh)
+}
+
+diverged() { k get cluster "$pg" -o json | name=$1 yq -p=json -e '.status.divergedInstances[strenv(name)].parked' >/dev/null 2>&1; }
+fenced() { k get cluster "$pg" -o yaml | name=$1 yq -e '.metadata.annotations["cnpg.io/fencedInstances"] | contains(strenv(name))' >/dev/null 2>&1; }
+
+# 운영자는 pg_wal의 파일 이름과 이력 파일로 갈라진 대기를 가려냄. Postgres가 읽지 않는 먼 번호의 이력을 두면
+# 데이터는 멀쩡한데 격리됨. 장애 조치 뒤에 가끔 생기는 것과 같은 상태
+diverged_replica_runbook_rebuilds_it() {
+  local primary standby volume at
+  primary=$(status currentPrimary)
+  standby=$(k get pods -l "cnpg.io/cluster=$pg,cnpg.io/instanceRole=replica" -o jsonpath='{.items[0].metadata.name}')
+  volume=$(k get pvc "$standby" -o jsonpath='{.metadata.uid}') || return 1
+  # shellcheck disable=SC2016 # 파드 안에서 풀림
+  k exec "$standby" -c postgres -- bash -c 'cd "$PGDATA/pg_wal" &&
+    tli=$(ls | grep -E "^[0-9A-F]{24}$" | cut -c1-8 | sort | tail -n 1) && [ -n "$tli" ] &&
+    printf "%d\t0/1\ttest\n" "0x$tli" >000000FF.history' || return 1
+  wait_until 120 "${standby} 격리" diverged "$standby" || return 1
+  at=$(now_ms) || return 1
+  wait_until 60 "대기 하나가 격리된 채 쓰기" confirmed_after "$at" || return 1
+  k annotate cluster "$pg" cnpg.io/fencedInstances- >/dev/null || return 1
+  wait_until 120 "주석을 지워도 다시 격리" fenced "$standby" || return 1
+
+  run_runbook docs/runbooks/postgres/diverged-replica.md "3. 대기를 새로 만들기" "4. 돌아왔는지" || return 1
+  [ "$(k get pvc "$standby" -o jsonpath='{.metadata.uid}')" != "$volume" ] || { echo "볼륨이 그대로임"; return 1; }
+  if fenced "$standby"; then echo "격리가 풀리지 않음"; return 1; fi
+  wait_until 60 "3인스턴스 정상" healthy || return 1
+  [ "$(status currentPrimary)" = "$primary" ] || { echo "되돌리는 동안 주 서버가 바뀜"; return 1; }
+  echo "측정 격리된 대기 되돌리기: 격리 뒤 $((($(now_ms) - at) / 1000))초"
+  verify_commits "$primary"
 }
 
 plugin_ready() {
@@ -707,7 +737,7 @@ plugin_down_runbook_promotes_and_backs_up() {
   echo "측정 플러그인 중단: 90초 동안 승격하지 않음($(status phase))"
 
   detached=$(now_ms) || return 1
-  run_runbook "2. 플러그인을 떼고 승격" || return 1
+  run_runbook "$bypass" "2. 플러그인을 떼고 승격" || return 1
   promoted=$(now_ms) || return 1
   [ "$(status currentPrimary)" != "$old" ] || return 1
   wait_until 60 "쓰기 재개" confirmed_after "$promoted" || return 1
@@ -722,7 +752,7 @@ plugin_down_runbook_promotes_and_backs_up() {
 
   scale_plugin "$replicas" || return 1
   wait_until 180 "플러그인 준비" plugin_ready || return 1
-  run_runbook "3. 플러그인을 다시 붙이기" "4. 새 전체 백업" || return 1
+  run_runbook "$bypass" "3. 플러그인을 다시 붙이기" "4. 새 전체 백업" || return 1
   echo "측정 다시 붙이고 새 백업: 장애 뒤 $((($(now_ms) - fault) / 1000))초"
   wait_until 300 "3인스턴스 정상" healthy || return 1
   [ "$(detachable_spec)" = "$before" ] || { echo "다시 붙인 값이 떼기 전과 다름: $(detachable_spec)"; return 1; }
@@ -752,10 +782,18 @@ live_comparison_catches_deleted_row() {
 }
 
 diagnose() {
+  local pod
   echo "--- 진단"
   kubectl get nodes
   k get cluster,pods -o wide
   k get failoverquorum "$pg" -o yaml
+  k get cluster "$pg" -o yaml | yq '.status | {"divergedInstances": .divergedInstances, "conditions": .conditions}'
+  for pod in $(k get cluster "$pg" -o json | yq -p=json '.status.divergedInstances // {} | keys | .[]'); do
+    echo "--- 격리된 ${pod}"
+    # shellcheck disable=SC2016 # 파드 안에서 풀림
+    k exec "$pod" -c postgres -- bash -c 'cd "$PGDATA/pg_wal" && ls -l --time-style=full-iso && grep . ./*.history'
+    k logs "$pod" -c postgres | grep -vE '"logger":"pgaudit"' | grep -iE 'timeline|restor|recovery|wal receiver|walreceiver|streaming|fenc' | tail -n 60 | cut -c1-600
+  done
   k get events --sort-by=.lastTimestamp | tail -n 40
   k logs -l app.kubernetes.io/name=cloudnative-pg --prefix --tail=40
   k logs -l app.kubernetes.io/name=plugin-barman-cloud --prefix --tail=20
@@ -788,6 +826,7 @@ step commit_waits_without_standby
 step start_writer
 step primary_pod_delete_promotes_without_loss
 step primary_node_isolation_promotes_without_loss
+step diverged_replica_runbook_rebuilds_it
 step plugin_down_runbook_promotes_and_backs_up
 step live_comparison_catches_deleted_row
 echo "${run}개 실행, 0개 실패"

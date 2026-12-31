@@ -145,7 +145,7 @@ tests/kind-smoke.sh     # 준비 안 된 구성요소마다 smoke.sh가 1로 끝
 Postgres 장애 조치 테스트는 `docker`, `kind`, `kubectl`, `crane`도 필요하다. 노드 4개짜리 kind 클러스터를 새로 만들고 끝나면 지운다.
 
 ```sh
-tests/cnpg-failover.sh          # 렌더링 검사, 주 파드 삭제, 주 노드 차단, 확인된 커밋 대조
+tests/cnpg-failover.sh          # 렌더링 검사, 주 파드 삭제, 주 노드 차단, 확인된 커밋 대조, 격리된 대기 되돌리기
 tests/cnpg-failover.sh render   # 렌더링 검사만
 tests/cnpg-monitor.sh             # 운영자·백업 플러그인 중단 경보. 재시작과 업그레이드에서 조용한지. 노드 1개, 20분 안팎
 tests/cnpg-pitr.sh              # 백업, 임의 시각 복구와 행 대조, 스냅샷 정리, 저장소를 멈춘 아카이브 경보. 노드 1개
