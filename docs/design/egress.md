@@ -13,7 +13,7 @@ egress-<구성요소>(Envoy, 허용 목록) ──▶ 외부 호스트:443      
                                    └─▶ 사내 프록시 ──▶ 외부 호스트:443   사내
 ```
 
-- 구성요소마다 프록시 하나. 목록은 [`egress-allow.yaml`](../../egress-allow.yaml)에 이유와 함께 적고, 같은 값을 `values.yaml`의 `egress.allow`와 `compose/egress.yaml`의 `EGRESS_ALLOW`에 둠. `tests/egress.sh`가 셋을 대조
+- 구성요소마다 프록시 하나. 목록은 [`egress-allow.yaml`](../../egress-allow.yaml)에 이유와 함께 적고, 같은 값을 `values.yaml`의 `egress.allow`와 `compose/egress.yaml`의 `EGRESS_ALLOW` 앞부분에 둠. `tests/egress.sh`가 셋을 대조
 - 세 대상 모두 프록시를 띄움. 「사내는 프록시, 로컬은 직접」은 이 프록시가 그다음에 어디로 나가는지의 차이(`egress.proxyURL`, `EGRESS_PROXY_URL`)
 - NetworkPolicy는 호스트 이름을 모르므로 「프록시로만」까지만 막고, 이름 판정은 프록시가 함
 
@@ -25,14 +25,14 @@ egress-<구성요소>(Envoy, 허용 목록) ──▶ 외부 호스트:443      
 | `guard` | 변경 토큰을 쥔 bot-guard 실행기 | `api.github.com` |
 | `obs` | 관측 일일 작업의 실패 알림([관측 구성](obs.md))과 [Postgres 경보](postgres.md#알림) | `hooks.slack.com` |
 
-- `worker`와 `guard`에 같은 호스트가 있으면 렌더링이 실패함. 워커가 GitHub에 닿으면 읽은 내용을 이슈나 gist로 내보낼 수 있음
+- `worker`와 `guard`에 같은 호스트가 있으면 렌더링이 실패하고, Compose는 `compose/deploy.sh`가 아무것도 올리지 않고 멈춤. 워커가 GitHub에 닿으면 읽은 내용을 이슈나 gist로 내보낼 수 있음
 - Slack은 WebSocket 호스트를 연결할 때 정해 줌([Socket Mode 문서](https://docs.slack.dev/apis/events-api/using-socket-mode/)). 목록은 그 문서의 예시와 [연결 문제 도움말](https://slack.com/help/articles/360001603387-Manage-Slack-connection-issues)에 나온 이름. 실제 계정으로는 확인하지 못함
 
 ## 프록시
 
 - 이미지는 공식 Envoy. 직접 빌드하면 올릴 레지스트리와 갱신 절차가 필요해 고르지 않음
 - `<호스트>:443`과 글자가 같은 CONNECT에만 경로가 있음. 다른 포트, IP 주소, 끝에 점을 붙인 이름, 평문 HTTP는 맞는 경로가 없어 404. TLS는 풀지 않음
-- 목록이 비었거나 호스트 이름이 아닌 항목이 있으면 시작하지 않음. 빈 목록이 「제한 없음」이 되지 않게 함
+- 목록이 비었거나 호스트 이름이 아닌 항목이 있으면 시작하지 않음. 빈 목록이 「제한 없음」이 되지 않게 함. `none`은 호스트로 세지 않으므로 `none`만 있는 목록도 시작하지 않음
 - 조용한 터널은 1시간 뒤에 끊음. Envoy 기본값 5분은 응답이 늦은 모델 호출을 끊을 수 있음
 - 요청마다 표준 출력에 JSON 한 줄(시각, 보낸 주소, 호스트, 상태). 거부는 `status` 404, `flags` `NR`
 - 상위 프록시는 `http://<호스트>:<포트>`만 받음. 프록시까지 TLS로 가는 `https://`와 인증이 필요한 프록시는 지원하지 않음
@@ -57,6 +57,7 @@ egress-<구성요소>(Envoy, 허용 목록) ──▶ 외부 호스트:443      
 ## 확인한 것
 
 - `tests/egress.sh`: 구성요소 다섯 × 호스트 전부에서 자기 목록만 열림. 샌드박스 없이 띄운 `worker` 라벨 파드와 라벨 없는 파드의 직접 접속 실패. 상위 프록시 경유. 외부 호스트 자리는 시험용 서버
+- 같은 테스트의 Compose 부분: `EGRESS_EXTRA_WORKER`에 적은 호스트가 워커에서만 열리고 나머지 네 구성요소에서는 거부됨. 빈 값은 `compose config`가, 워커와 guard에 겹치는 호스트는 `compose/deploy.sh`가 거부함
 - `tests/egress.sh static`: 직접 연결로 렌더링한 `egress-proxy-external`의 모든 대상이 `except`에 사설 대역 세 개와 `169.254.0.0/16`을 둠. 렌더링 결과만 보며 접속은 확인하지 않음
 - 같은 정적 검사: 렌더링한 파드와 CloudNativePG·ClickHouse 운영자가 만드는 파드마다 자기 NetworkPolicy가 있음. 모든 파드를 고르는 정책(`default-deny`, `allow-dns`)과 바깥을 여는 공용 정책(`egress-proxy-external`, `postgres-backup-external`), 묶음 라벨만 보는 정책(`bot-platform/egress`, `bot-platform/metrics`)은 세지 않음. 정책의 상대 파드에 라벨이 비어 있으면 실패하므로 `_network.tpl`의 `paths`가 `components`에 없는 이름을 쓰면 드러남. 운영자가 만드는 파드의 라벨은 검사에 적은 값이며 실제 파드와의 대조는 아님
 - `tests/egress-components.sh`: 정책을 적용한 채 `values-local.yaml`로 kind에 설치해 운영자, Postgres 3인스턴스 복제, ClickHouse, Langfuse, Collector, Temporal, OpenSearch가 모두 준비 상태가 되고, 관측 일일 작업이 Collector로 보낸 trace가 ClickHouse에 저장됨
@@ -70,7 +71,16 @@ egress-<구성요소>(Envoy, 허용 목록) ──▶ 외부 호스트:443      
 5. 새 외부 호스트는 `egress-allow.yaml`에 이유와 함께 더함
 6. Temporal 워커는 SDK 지표를 [정한 라벨과 포트](temporal.md#워커가-맞출-것)로 냄
 
-사내에만 있는 호스트(사내 모델 게이트웨이 등)는 공개 저장소에 적지 않음. `values-company.private.yaml`의 `egress.allow.<구성요소>`에 전체 목록을 다시 적고, 사내 프록시를 거치지 않으면 `egress.noProxy`에도 적음. Compose에는 이 값을 받는 환경 변수가 아직 없음
+사내에만 있는 호스트(사내 모델 게이트웨이 등)는 공개 저장소에 적지 않음. `values-company.private.yaml`의 `egress.allow.<구성요소>`에 전체 목록을 다시 적고, 사내 프록시를 거치지 않으면 `egress.noProxy`에도 적음.
+
+| | 쿠버네티스 | Compose |
+|---|---|---|
+| 적는 곳 | `values-company.private.yaml`의 `egress.allow.<구성요소>` | `env/company.private.env`의 `EGRESS_EXTRA_<구성요소>`(쉼표로 구분) |
+| 뜻 | 전체 목록을 바꿈. 저장소가 목록을 고치면 이 파일도 고쳐야 함 | 저장소의 목록에 더함. 저장소의 호스트를 빼지는 못함 |
+| 없을 때 | 키를 적지 않음 | `none`. 빈 값이면 `compose config`부터 실패 |
+
+- Compose가 더하기만 하는 이유: 두 env 파일에는 값이 다른 키만 두므로([env 파일](tasks/dp-compose.md#env-파일)) 전체 목록은 `compose/egress.yaml`에 남기고 회사 호스트만 밖에서 받음
+- 저장소의 목록과 같은 호스트를 적어도 한 번으로 셈. 뒤에 저장소가 그 호스트를 더해도 배포가 깨지지 않음
 
 ## 남는 위험
 

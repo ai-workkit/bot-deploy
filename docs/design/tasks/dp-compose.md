@@ -244,6 +244,7 @@ PG_INIT=allow compose/deploy.sh env/company.env env/company.private.env     # �
 | `LANGFUSE_RETENTION_DAYS` | `90` | `7` | #13 |
 | `EGRESS_PROXY_URL` | 빈 값 | `none` | #10 |
 | `EGRESS_NO_PROXY` | 빈 값 | `none` | #10 |
+| `EGRESS_EXTRA_GATEWAY`, `EGRESS_EXTRA_WORKER`, `EGRESS_EXTRA_OUTBOX`, `EGRESS_EXTRA_GUARD`, `EGRESS_EXTRA_OBS` | 빈 값 | `none` | #10 |
 | `POSTGRES_BACKUP_ENDPOINT_URL` | 빈 값 | `none` | #28 |
 | `POSTGRES_BACKUP_BUCKET` | 빈 값 | `postgres-backup` | #28 |
 | `POSTGRES_BACKUP_RETENTION_DAYS` | `35` | `7` | #28 |
@@ -260,7 +261,7 @@ PG_INIT=allow compose/deploy.sh env/company.env env/company.private.env     # �
 | `OTEL_COLLECTOR_DATA`, `CLICKHOUSE_DATA`, `CLICKHOUSE_KEEPER_DATA`, `VALKEY_DATA`, `SEAWEEDFS_DATA` | 빈 값 | `<서비스 이름>-data` | #13 |
 
 - `*_DATA`와 `*_WAL`은 볼륨 이름이나 절대 경로. 로컬은 이름 있는 볼륨, 사내는 데이터 디스크와 WAL 디스크의 경로(예: `/srv/bot-platform/wal/runtime-pg`)이며 [정한 경로](#호스트-마운트의-허용-범위)만 받음. 짧은 문법 `${키:?}:<컨테이너 경로>`로 적으면 두 형식을 모두 받음(시제품 확인)
-- `EGRESS_PROXY_URL=none`은 직접 연결, `EGRESS_NO_PROXY=none`은 추가 예외 없음. 빈 값을 채우지 않은 값과 구분하려고 둠
+- `EGRESS_PROXY_URL=none`은 직접 연결, `EGRESS_NO_PROXY=none`은 추가 예외 없음, `EGRESS_EXTRA_*=none`은 더 여는 회사 호스트 없음([뜻과 이유](../egress.md#봇-서비스를-더하는-pr이-할-일)). 빈 값을 채우지 않은 값과 구분하려고 둠
 - `POSTGRES_BACKUP_ENDPOINT_URL=none`은 원격 저장소 없음. 처음에 정한 `http://seaweedfs:8333`은 같은 기기라 지키는 것이 없고 SeaweedFS가 없으면 `up --wait`가 실패해 바꿈. `check`는 `none`을 거부
 - `POSTGRES_BACKUP_DATA`는 데이터와 다른 디스크의 경로. 네 클러스터가 함께 씀
 - 서버 2대 구성의 `PG_PEER_ADDRESS`, `PG_PEER_SOURCE`, `PG_REPLICATION_ADDRESS`는 `pair.yaml`을 더할 때만 읽으므로 두 env에 두지 않고 `env/company.private.env`에 적음

@@ -24,6 +24,21 @@ case $'\n'$environment in
 esac
 
 services=$(compose config --services)
+
+# 워커가 변경 토큰을 쥔 guard의 호스트에 닿으면 읽은 내용을 내보낼 수 있음. Helm은 같은 구성을 렌더링에서 거부함
+egress_allow() { compose config "$1" | sed -n 's/^ *EGRESS_ALLOW: *//p' | tr -d '"' | tr , '\n' | grep -vx none | sort -u; }
+if [ "$(grep -cxE 'egress-(worker|guard)' <<<"$services")" = 2 ]; then
+  if ! worker=$(egress_allow egress-worker) || ! guard=$(egress_allow egress-guard); then
+    echo "egress-worker나 egress-guard의 EGRESS_ALLOW를 읽지 못함" >&2
+    exit 1
+  fi
+  shared=$(comm -12 <(echo "$worker") <(echo "$guard"))
+  if [ -n "$shared" ]; then
+    echo "egress-worker와 egress-guard에 같은 호스트가 있음: ${shared//$'\n'/, }. EGRESS_EXTRA_WORKER와 EGRESS_EXTRA_GUARD를 고침" >&2
+    exit 1
+  fi
+fi
+
 for service in $services; do
   case $service in
     migrate-install) ;;

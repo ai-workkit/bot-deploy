@@ -1,7 +1,7 @@
 #!/bin/sh
 # 허용 호스트의 443 포트로 가는 CONNECT만 통과시키는 Envoy. 나머지 요청은 맞는 경로가 없어 404
 # Helm은 템플릿으로 읽어 ConfigMap에 넣고 Compose는 이 파일을 그대로 붙임. 여는 중괄호를 이어 쓰면 Helm이 해석함
-#   EGRESS_ALLOW      허용 호스트. 쉼표로 구분
+#   EGRESS_ALLOW      허용 호스트. 쉼표로 구분. none은 건너뜀(Compose가 회사 호스트가 없을 때 목록 뒤에 붙임)
 #   EGRESS_PROXY_URL  상위 프록시 http://<호스트>:<포트>. none이면 직접 연결
 #   EGRESS_NO_PROXY   상위 프록시를 거치지 않을 호스트나 상위 도메인. 쉼표로 구분. none이면 없음
 set -euf
@@ -63,15 +63,20 @@ if [ "$EGRESS_PROXY_URL" != none ]; then
               - endpoint: {address: {socket_address: {address: $proxy_host, port_value: $proxy_port}}}"
 fi
 
-direct='' upstream=''
+direct='' upstream='' seen=,
 for host in $EGRESS_ALLOW; do
+  [ "$host" != none ] || continue
   is_host "$host" || die "호스트 이름이 아님: $host"
+  # 같은 이름이 두 번 있으면 Envoy가 시작하지 않음
+  case $seen in *",$host,"*) continue ;; esac
+  seen=$seen$host,
   if [ -z "$upstream_cluster" ] || skips_proxy "$host"; then
     direct="$direct${direct:+, }\"$host:443\""
   else
     upstream="$upstream${upstream:+, }\"$host:443\""
   fi
 done
+[ "$seen" != , ] || die "EGRESS_ALLOW에 호스트가 없음"
 
 v3=type.googleapis.com/envoy.extensions
 dns_cache="{name: egress, dns_lookup_family: V4_ONLY, typed_dns_resolver_config: {

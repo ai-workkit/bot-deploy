@@ -79,9 +79,52 @@ render() { helm template bot-platform "$chart" -n "$ns" "$@"; }
 
 allow_lists_match() {
   yq -o=json '.groups | map_values(map(.host))' egress-allow.yaml >"$tmp/want"
-  diff "$tmp/want" <(yq -o=json '.egress.allow' "$chart/values.yaml") &&
-    diff "$tmp/want" <(yq -o=json '.services | with_entries(.key |= sub("^egress-", "")) |
-      map_values(.environment.EGRESS_ALLOW | split(","))' compose/egress.yaml)
+  diff "$tmp/want" <(yq -o=json '.egress.allow' "$chart/values.yaml") || return 1
+  # Compose는 같은 목록 뒤에 그 구성요소의 회사 호스트를 붙임
+  # shellcheck disable=SC2016 # Compose가 풀 자리
+  diff <(yq -o=json '.groups | with_entries(.value = (.value | map(.host) | join(",")) + ",${EGRESS_EXTRA_" + (.key | upcase) + ":?}")' \
+    egress-allow.yaml) \
+    <(yq -o=json '.services | with_entries(.key |= sub("^egress-", "")) | map_values(.environment.EGRESS_ALLOW)' compose/egress.yaml)
+}
+compose_rejects_blank_extra_hosts() {
+  local group name
+  for group in $groups; do
+    name=EGRESS_EXTRA_$(tr '[:lower:]' '[:upper:]' <<<"$group")
+    if env "$name=" docker compose --env-file env/local.env -f compose/compose.yaml config -q 2>"$tmp/err"; then
+      echo "빈 값을 받음: $name"
+      return 1
+    fi
+    grep -qF "required variable $name is missing a value" "$tmp/err" || { cat "$tmp/err"; return 1; }
+  done
+}
+# deploys <환경 변수>...: 구성만 실제로 읽고 나머지 docker 명령은 $tmp/stub/calls에 적음
+deploys() {
+  mkdir -p "$tmp/stub"
+  cat >"$tmp/stub/docker" <<SH
+#!/bin/sh
+case " \$* " in
+  *" config "*) exec "$(command -v docker)" "\$@" ;;
+  *) echo "\$*" >>"$tmp/stub/calls" ;;
+esac
+SH
+  chmod +x "$tmp/stub/docker"
+  : >"$tmp/stub/calls"
+  env "$@" PATH="$tmp/stub:$PATH" compose/deploy.sh env/local.env
+}
+deploy_rejects_host_shared_by_worker_and_guard() {
+  local extra host
+  for extra in EGRESS_EXTRA_WORKER=api.github.com EGRESS_EXTRA_GUARD=api.anthropic.com \
+    'EGRESS_EXTRA_WORKER=model.example.com,git.example.com EGRESS_EXTRA_GUARD=git.example.com'; do
+    host=${extra##*[=,]}
+    # shellcheck disable=SC2086 # 변수마다 나눔
+    if deploys $extra 2>"$tmp/err"; then
+      echo "배포를 시작함: $extra"
+      return 1
+    fi
+    grep -qF "egress-worker와 egress-guard에 같은 호스트가 있음: $host" "$tmp/err" || { cat "$tmp/err"; return 1; }
+    [ ! -s "$tmp/stub/calls" ] || { echo "거부하기 전에 실행함"; cat "$tmp/stub/calls"; return 1; }
+  done
+  deploys EGRESS_EXTRA_WORKER=model.example.com EGRESS_EXTRA_GUARD=git.example.com && [ -s "$tmp/stub/calls" ]
 }
 every_allowed_host_has_reason() {
   [ -z "$(yq '.groups[][] | select((.why // "") == "") | .host' egress-allow.yaml)" ]
@@ -289,6 +332,7 @@ PY
 static_tests() {
   local t
   for t in allow_lists_match every_allowed_host_has_reason worker_and_guard_lists_are_disjoint \
+    compose_rejects_blank_extra_hosts deploy_rejects_host_shared_by_worker_and_guard \
     template_rejects_host_shared_by_worker_and_guard schema_rejects_bad_allow_entry schema_rejects_empty_allow_list \
     schema_rejects_bad_proxy_url; do
     run "$t" "$t"
@@ -496,8 +540,22 @@ compose_bad_settings_do_not_start() {
   for host in '*' '*.slack.com' 192.0.2.1 slack.com:443; do
     compose_does_not_start "EGRESS_ALLOW=$host" "호스트 이름이 아님: $host" || return 1
   done
-  compose_does_not_start EGRESS_PROXY_URL=https://proxy.example.com:3128 'EGRESS_PROXY_URL이 http://' &&
+  compose_does_not_start EGRESS_ALLOW=none 'EGRESS_ALLOW에 호스트가 없음' &&
+    compose_does_not_start EGRESS_PROXY_URL=https://proxy.example.com:3128 'EGRESS_PROXY_URL이 http://' &&
     compose_does_not_start EGRESS_PROXY_URL=http://proxy.example.com 'EGRESS_PROXY_URL이 http://'
+}
+
+# 회사 호스트는 적은 구성요소에서만 열림. 저장소의 목록과 겹쳐 적어도 시작함
+compose_extra_host() {
+  local -x EGRESS_EXTRA_WORKER=model.example.com,api.anthropic.com
+  local group
+  compose down -v --timeout 1 || return 1
+  override "$(printf '%s\n' "$all_hosts" model.example.com "$stranger" | join)" >"$tmp/override.yaml"
+  compose_up outside target && opens worker egress-worker model.example.com && opens worker egress-worker api.anthropic.com &&
+    refuses worker egress-worker "$stranger:443" || return 1
+  for group in $groups; do
+    [ "$group" = worker ] || refuses "$group" "egress-$group" model.example.com:443 || return 1
+  done
 }
 
 # 상위 프록시를 주면 그 뒤의 서버에, no_proxy에 적은 호스트는 바로 옆의 서버에 닿음
@@ -527,6 +585,7 @@ compose_tests() {
   done
   for t in only_listed_hosts_open disguised_hosts_refused plain_http_refused; do run "compose_$t" "$t"; done
   run compose_bad_settings_do_not_start compose_bad_settings_do_not_start
+  run compose_extra_host_opens_for_one_group compose_extra_host
   run compose_upstream_proxy_and_no_proxy compose_chain
 }
 
