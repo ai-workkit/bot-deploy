@@ -5,6 +5,11 @@ set -euo pipefail
 vars=$(yq '.secrets[].keys[].env | select(. != null)' "$(dirname "$0")/../secrets.schema.yaml")
 [ -n "$vars" ] || { echo "secrets.schema.yaml에 변수가 없음" >&2; exit 1; }
 for name in $vars; do
+  if [ "$name" = TEMPORAL_CODEC_KEYRING ]; then
+    id=$(date +%Y-%m)
+    echo "$name={\"write\":\"$id\",\"keys\":{\"$id\":\"$(openssl rand -base64 32)\"}}"
+    continue
+  fi
   # OpenSearch는 대소문자, 숫자, 기호가 섞인 비밀번호만 받음
   case $name in
     OPENSEARCH_*) prefix=Aa1- ;;

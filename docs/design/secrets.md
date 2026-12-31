@@ -56,6 +56,7 @@
 | `OPENSEARCH_ADMIN_PASSWORD` | `opensearch-admin` / `password` | OpenSearch의 비밀번호 강도 검사를 통과해야 함 |
 | `LANGFUSE_OIDC_CLIENT_ID`, `LANGFUSE_OIDC_CLIENT_SECRET` | `langfuse-oidc` / `client-id`, `client-secret` | IdP에 등록한 Langfuse 클라이언트 |
 | `TEMPORAL_WEB_OIDC_CLIENT_ID`, `TEMPORAL_WEB_OIDC_CLIENT_SECRET` | `temporal-web-oidc` / `client-id`, `client-secret` | #32가 읽을 예정 |
+| `TEMPORAL_CODEC_KEYRING` | `temporal-codec-keyring` / `keyring.json` | Temporal 페이로드를 암호화하는 키 파일. [만들기와 교체](#페이로드-키). 잃으면 진행 중인 실행을 이어 가지 못하므로 서버 밖에도 둠 |
 
 - `langfuse-s3`의 `seaweedfs_s3_config`는 두 `LANGFUSE_S3` 키로 조립함. 구조는 Langfuse 차트가 만드는 것과 같음. `k8s` 명령은 `postgres-backup` 버킷만 쓰는 계정을 더함. 사내와 Compose의 SeaweedFS에는 원격 백업 저장소의 키를 넣지 않음
 - 값의 형식과 강도(길이, 16진수 여부)는 스크립트가 검사하지 않음. 틀리면 해당 구성요소가 시작할 때 실패함
@@ -103,12 +104,33 @@ local/secrets.sh external --store <이름> [--store-kind SecretStore] [--remote-
 - `.env`는 `.gitignore`, 비밀값 파일은 `out/` 아래
 - `tests/secrets.sh`가 성공·실패 경로의 출력을 모아 가짜 값과 그 base64가 없는지 확인
 
+## 페이로드 키
+
+Secret `temporal-codec-keyring`의 `keyring.json`은 [bot-runtime의 키 파일](https://github.com/ai-workkit/bot-runtime/blob/main/docs/design/tasks/rt-codec.md#키-파일-하나에-쓰는-키와-읽는-키를-함께-둠) 그대로임. 한 줄 JSON이라 `.env`에 적음
+
+```sh
+openssl rand -base64 32 | jq -Rrc --arg id "$(date +%Y-%m)" '"TEMPORAL_CODEC_KEYRING=" + ({write: $id, keys: {($id): .}} | tojson)' >>.env
+```
+
+- 파일로만 붙이고 경로를 `TEMPORAL_CODEC_KEYRING_FILE`로 넘김. 값을 환경 변수로 넣지 않음
+- 받는 프로세스: `bot-runtime` 네임스페이스에 붙는 디스패처, 워커, 게시기와 `codec-server`, 사람이 실행하는 `reconcile-expect`. 관문과 `ontology` 네임스페이스의 워커, Web UI에는 주지 않음
+- 이 이름이 생기기 전에 만든 `.env`에는 없으므로 위 명령으로 더함. 없으면 `files`와 `k8s`가 이름을 알리고 멈춤
+
+교체. 단계와 넘어가는 조건은 [bot-runtime의 표](https://github.com/ai-workkit/bot-runtime/blob/main/docs/design/tasks/rt-codec.md#키-교체)가 원본이고 여기서는 배포에서 할 일만 적음
+
+1. 새 키를 `keys`에 더하고 `write`는 옛 키로 둔 값을 넣음. 쿠버네티스는 사내 시크릿 저장소의 속성, Compose는 `.env`를 고쳐 `local/secrets.sh files`
+2. 키를 받는 프로세스를 모두 다시 시작함. 키 파일은 시작할 때 한 번만 읽음. `codec-server`는 시작 로그에 키 id를 적고, 나머지는 시작 시각으로 확인
+3. `write`를 새 키로 바꿔 1과 2를 다시 함. 모두 다시 시작한 시각을 적음
+4. 30일이 지나고 bot-runtime의 확인을 마치면 `keys`에서 옛 키를 빼고 다시 시작함
+5. 옛 키는 사내 시크릿 저장소에 35일 더 둠. `POSTGRES_BACKUP_RETENTION_DAYS`(사내 35)를 늘리면 이 기간도 늘림. 옛 백업으로 복구한 Temporal은 옛 키가 있어야 읽힘
+
+- 1에서 바로 `write`를 바꾸면 아직 다시 시작하지 않은 프로세스가 새 값을 읽지 못함
+
 ## 다른 이슈가 정할 비밀값
 
 | 비밀값 | 이슈 |
 |---|---|
 | 인증이 필요한 아웃바운드 프록시 | #10 |
-| Codec 키 | #35 |
 
 더하는 PR은 `secrets.schema.yaml`과 위 표를 함께 고침.
 
@@ -119,6 +141,7 @@ local/secrets.sh external --store <이름> [--store-kind SecretStore] [--remote-
 - `k8s: cnpg`인 `pending` 항목은 그때까지 Compose가 읽어야 함. 차트가 읽기 시작하면 표시를 지워야 통과함
 - `runtime-pg-app`, `ontology-pg-app`, 서비스 역할의 `<역할>-db`는 서비스 차트를 더하는 PR([우산 차트](tasks/dp-umbrella.md#서비스-차트-추가))이 읽게 됨
 - `temporal-web-oidc`는 #32
+- `temporal-codec-keyring`은 디스패처, 워커, 게시기, `codec-server`의 차트를 더하는 PR(#35, ai-workkit/bot-runtime#179)
 - `k8s: none`(`postgres-replication`, `postgres-backup-cipher`)은 쿠버네티스에서 쓰지 않아 표시 없이 Compose 참조만 확인함
 
 ## 확인 못 한 것
