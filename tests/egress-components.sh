@@ -105,7 +105,9 @@ done
 echo "ok 모든 구성요소가 준비됨"
 k logs deployment/bot-platform-obs-daily | grep -F 'ok 개인정보 가림' || die "obs-daily → Collector → Langfuse → ClickHouse"
 echo "ok Collector로 보낸 trace가 ClickHouse에 저장됨"
-k exec deployment/bot-platform-temporal-admintools -- temporal operator cluster health || die "admintools → frontend"
+# 짧은 이름이면 gRPC가 러너의 바깥 DNS까지 물어 그 답이 늦을 때 실패함(docs/design/temporal.md 「이름 풀이」)
+k exec deployment/bot-platform-temporal-admintools -- temporal operator cluster health \
+  --address "bot-platform-temporal-frontend.$ns.svc.cluster.local.:7233" || die "admintools → frontend"
 echo "ok admintools가 frontend에 닿음"
 query() { k exec statefulset/prometheus -- promtool query instant http://127.0.0.1:9090 "$1" 2>/dev/null; }
 # 인스턴스는 runtime-pg 셋과 나머지 클러스터 하나씩

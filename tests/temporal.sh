@@ -492,7 +492,7 @@ spec:
       image: $(yq '.images[] | select(.name == "admin-tools") | .repository + ":" + .tag + "@" + .digest' versions.yaml)
       command: [sleep, infinity]
       env:
-        - {name: TEMPORAL_ADDRESS, value: "bot-platform-temporal-frontend:7233"}
+        - {name: TEMPORAL_ADDRESS, value: "$(temporal_address)"}
         - {name: TEMPORAL_TLS_SERVER_NAME, value: temporal-frontend}
         - {name: TEMPORAL_TLS_SERVER_CA_CERT_PATH, value: /tls/temporal-web-tls/ca.crt}
         - {name: TEMPORAL_TLS_CLIENT_CERT_PATH, value: /tls/temporal-web-tls/tls.crt}
@@ -709,6 +709,8 @@ diagnose() {
   k get cluster,pods,pdb,jobs -o wide
   echo "--- 파드가 준비된 시각"
   k get pods -o json | pod_times
+  echo "--- 클러스터 DNS"
+  kubectl -n kube-system logs -l k8s-app=kube-dns --prefix --tail=25
   echo "--- frontend가 요청을 받기 시작한 시각"
   frontends_healthy
   echo "--- frontend 파드마다의 응답"

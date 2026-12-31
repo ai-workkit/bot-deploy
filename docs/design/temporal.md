@@ -41,12 +41,12 @@
 
 ### CI의 간헐 실패
 
-2026-12-25부터 12-29까지 kind 시나리오가 실패한 CI 로그를 읽어 나눔. 시나리오를 만들던 브랜치의 실행은 뺌.
+2026-12-25부터 12-29까지 kind 시나리오가 실패한 CI 로그를 읽어 나눔. 12-31의 실행 하나를 더함. 시나리오를 만들던 브랜치의 실행은 뺌.
 
 | 실패 | 실행 | 로그로 확인한 것 | 원인 |
 |---|---|---|---|
 | 기동 직후의 명령이 바로 거부됨 | [52008412269](https://github.com/ai-workkit/bot-deploy/actions/runs/52008412269) | `Frontend is not healthy yet`. 0.25초 뒤에 그 파드가 `Frontend is now healthy`를 남김 | 확인함. 아래 「준비 검사」 |
-| 기동 직후의 명령이 5초 안에 답을 받지 못함 | [51730398718](https://github.com/ai-workkit/bot-deploy/actions/runs/51730398718) [51752024545](https://github.com/ai-workkit/bot-deploy/actions/runs/51752024545) [51942356945](https://github.com/ai-workkit/bot-deploy/actions/runs/51942356945) [51995445801](https://github.com/ai-workkit/bot-deploy/actions/runs/51995445801) [52009396900](https://github.com/ai-workkit/bot-deploy/actions/runs/52009396900) [52072476369](https://github.com/ai-workkit/bot-deploy/actions/runs/52072476369) [52234888149](https://github.com/ai-workkit/bot-deploy/actions/runs/52234888149) [52502767968](https://github.com/ai-workkit/bot-deploy/actions/runs/52502767968) | TCP와 TLS는 됨. 여덟 가운데 다섯에 준비 시각이 남은 파드가 있고 모두 실패보다 7~28초 앞섬(명령은 실패 5초 전에 시작함). 어느 파드에 물었는지는 남지 않음 | 모름. 준비를 기다리는 것으로 없어진다고 볼 근거가 없음 |
+| 기동 직후의 명령이 5초 안에 답을 받지 못함 | [51730398718](https://github.com/ai-workkit/bot-deploy/actions/runs/51730398718) [51752024545](https://github.com/ai-workkit/bot-deploy/actions/runs/51752024545) [51942356945](https://github.com/ai-workkit/bot-deploy/actions/runs/51942356945) [51995445801](https://github.com/ai-workkit/bot-deploy/actions/runs/51995445801) [52009396900](https://github.com/ai-workkit/bot-deploy/actions/runs/52009396900) [52072476369](https://github.com/ai-workkit/bot-deploy/actions/runs/52072476369) [52234888149](https://github.com/ai-workkit/bot-deploy/actions/runs/52234888149) [52502767968](https://github.com/ai-workkit/bot-deploy/actions/runs/52502767968) [52902269411](https://github.com/ai-workkit/bot-deploy/actions/runs/52902269411) | TCP와 TLS는 됨. 준비 시각이 남은 파드는 모두 실패보다 7~28초 앞섬(명령은 실패 5초 전에 시작함) | 준비 상태와 무관함. 명령이 러너의 바깥 DNS를 기다림. 같은 문구와 시간을 재현함. 아래 「이름 풀이」 |
 | 대기 노드를 비울 때 워크플로 넷 가운데 하나만 길게 멈춤 | [51789055115](https://github.com/ai-workkit/bot-deploy/actions/runs/51789055115) 65.2초, [51941758164](https://github.com/ai-workkit/bot-deploy/actions/runs/51941758164) 59.0초(통과) | 나머지 셋은 3.4초 이하 | 모름. matching의 long poll 기본값 1분과 길이가 비슷하나 확인하지 못함 |
 | 주 노드를 되돌린 뒤 Postgres가 420초 안에 준비되지 않음 | [51941758164](https://github.com/ai-workkit/bot-deploy/actions/runs/51941758164) | 옛 주 서버 `temporal-pg-1`이 돌아와 떠 있으나 7분 동안 준비되지 않음. Postgres 로그는 남지 않음 | 모름. 대기가 갈라지는 `cnpg-failover`의 실패(#163)와 같은지 다음 기록으로 확인 |
 | 주 노드를 비우는 동안 새 워크플로 하나의 완료를 받지 못함 | [52161265001](https://github.com/ai-workkit/bot-deploy/actions/runs/52161265001) | `context deadline exceeded` 1건. 시작 요청의 실패는 다시 보내므로 결과를 기다리던 호출의 실패임 | 모름 |
@@ -56,6 +56,24 @@
 - 차트의 frontend 준비 검사는 포트가 열렸는지만 봄. 서버는 포트를 연 뒤 다른 서버 파드를 찾을 때까지 워크플로와 관리 요청을 `Unavailable`로 거부함(1.33.0의 `service/frontend/workflow_handler.go`, `common/rpc/interceptor/health.go`)
 - 테스트는 frontend 파드마다 `Frontend is now healthy`가 남은 뒤에 첫 명령을 보냄. 60초 안에 남지 않으면 실패. 명령이 실패하면 다시 보내지 않고 그대로 실패함
 - 운영에서도 파드가 뜰 때 같은 구간이 있음. 부르는 쪽이 이때 겪는 실패는 재지 않음
+
+이름 풀이
+
+- Temporal CLI와 Go SDK는 gRPC의 DNS resolver를 씀. 주소를 찾으면서 SRV `_grpclb._tcp.<이름>`과 TXT `_grpc_config.<이름>`도 차례로 찾고, 셋이 끝나야 첫 요청을 보냄(grpc-go 1.83.2 `internal/resolver/dns/dns_resolver.go`)
+- 이름이 `bot-platform-temporal-frontend`면 검색 도메인을 다 돈 뒤 그 이름 그대로를 CoreDNS가 바깥 DNS로 넘김. SRV와 TXT가 없는 이름이라 새로 띄운 명령마다 바깥의 답을 기다림. CoreDNS가 「없음」을 30초 기억하므로 기동 직후의 몇 명령에서 드러나기 쉬움
+- 명령의 첫 요청은 5초로 끝남. 바깥의 답이 그보다 늦으면 `context deadline exceeded`만 남음. 연결을 맺지 못한 실패에는 `while waiting for connections to become ready`가 붙어 구분됨. CLI가 뒤이어 보이는 TCP와 TLS 확인은 새 연결의 결과임
+- 재현(2026-12-31, kind 노드 하나, admin-tools 1.33.0, 응답하는 개발 서버). CoreDNS의 바깥 DNS를 답이 없는 주소로 바꿈
+
+| 주소 | 결과 |
+|---|---|
+| `bot-platform-temporal-frontend:7233` | 5초 뒤 실패. CI와 같은 문구 |
+| 같은 주소, `GRPC_ENABLE_TXT_SERVICE_CONFIG=false` | 4.4초 만에 성공. SRV는 그대로 찾음 |
+| `bot-platform-temporal-frontend.<네임스페이스>.svc.cluster.local.:7233` | 0.6초 만에 성공 |
+
+- 테스트의 클라이언트는 끝에 점이 있는 전체 이름을 씀. 서버의 네임스페이스 Job은 차트가 짧은 이름을 넣고, 실패하면 다시 시도해 끝남
+- Compose의 `app` 네트워크는 `internal`이라 Docker의 DNS가 바깥에 묻지 않고 바로 답함
+- CI 로그에는 DNS 기록이 없어 그때의 지연을 직접 보지는 못함. 진단에 CoreDNS 로그를 더함
+- 쿠버네티스에서 도는 봇 워커도 짧은 이름을 쓰면 시작할 때 같은 구간이 있음
 
 다음 실패에서 볼 기록. 실패하면 `tests/temporal.sh`가 진단으로 남김
 

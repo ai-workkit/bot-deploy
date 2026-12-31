@@ -79,7 +79,9 @@ temporal_frontend_answers() {
   local health
   k wait job -l app.kubernetes.io/name=temporal --for=condition=Complete --timeout=5m &&
     k rollout status deployment/bot-platform-temporal-frontend --timeout=5m || return 1
-  health=$(k exec deployment/bot-platform-temporal-admintools -- temporal operator cluster health) || return 1
+  # 짧은 이름이면 gRPC가 러너의 바깥 DNS까지 물어 그 답이 늦을 때 실패함(docs/design/temporal.md 「이름 풀이」)
+  health=$(k exec deployment/bot-platform-temporal-admintools -- temporal operator cluster health \
+    --address "bot-platform-temporal-frontend.$ns.svc.cluster.local.:7233") || return 1
   [ "$health" = SERVING ] || { echo "frontend의 응답: ${health}"; return 1; }
 }
 

@@ -113,7 +113,7 @@ fake_images() { images "x:$1@$none" "x:$2@$none"; }
 
 pg_admin() { k exec temporal-pg-1 -c postgres -- psql -XAtq -v ON_ERROR_STOP=1 -d "${2:-temporal}" -c "$1"; }
 schema_versions() { pg_admin 'SELECT curr_version FROM schema_version' temporal && pg_admin 'SELECT curr_version FROM schema_version' temporal_visibility; }
-tctl() { k exec deployment/bot-platform-temporal-admintools -- temporal "$@"; }
+tctl() { k exec deployment/bot-platform-temporal-admintools -- temporal "$@" --address "$(temporal_address)"; }
 now_ms() { docker exec "${kind_name}-control-plane" date +%s%3N; }
 
 # server_pods: Deployment의 파드와 이미지. 끝나는 중인 옛 파드는 뺌
@@ -241,7 +241,7 @@ kind_starts_old_version() {
 }
 # across는 옛 버전에서 시작해 되돌리기까지 끝난 뒤 신호를 받아 끝남
 kind_flows_start() {
-  k exec client -- sh -c '{ /tmp/flow -address bot-platform-temporal-frontend:7233 -server-name temporal-frontend \
+  k exec client -- env TEMPORAL_ADDRESS="$(temporal_address)" sh -c '{ /tmp/flow -address "$TEMPORAL_ADDRESS" -server-name temporal-frontend \
     -tls /tls/bot-worker-tls -starter-tls /tls/bot-dispatcher-tls -namespace bot-runtime -across >/tmp/flow.log 2>/tmp/flow.err; echo $? >/tmp/flow.rc; } >/dev/null 2>&1 &'
   progress 10 || { k exec client -- tail -n 20 /tmp/flow.err; return 1; }
 }
