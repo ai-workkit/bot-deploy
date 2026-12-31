@@ -290,7 +290,7 @@ egress:
   allow:
     gateway: [slack.com, wss.slack.com, wss-primary.slack.com, wss-backup.slack.com, wss-mobile.slack.com]
     worker: [api.anthropic.com]
-    outbox: [slack.com, api.github.com]
+    outbox: [slack.com, api.github.com, hooks.slack.com]
     guard: [api.github.com]
     obs: [hooks.slack.com]
 

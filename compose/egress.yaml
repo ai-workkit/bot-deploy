@@ -38,7 +38,7 @@ services:
   egress-outbox:
     <<: *egress-proxy
     environment:
-      EGRESS_ALLOW: slack.com,api.github.com
+      EGRESS_ALLOW: slack.com,api.github.com,hooks.slack.com
       EGRESS_PROXY_URL: "${EGRESS_PROXY_URL:?}"
       EGRESS_NO_PROXY: "${EGRESS_NO_PROXY:?}"
     networks: [egress, egress-outbox]
