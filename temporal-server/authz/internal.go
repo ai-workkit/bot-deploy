@@ -87,6 +87,9 @@ var inspectors = map[string]func(any) refs{
 	workflowservice.WorkflowService_GetWorkflowExecutionHistory_FullMethodName: inspect(func(req *workflowservice.GetWorkflowExecutionHistoryRequest, r *refs) {
 		r.workflows = append(r.workflows, req.GetExecution().GetWorkflowId())
 	}),
+	workflowservice.WorkflowService_DescribeWorkflowExecution_FullMethodName: inspect(func(req *workflowservice.DescribeWorkflowExecutionRequest, r *refs) {
+		r.workflows = append(r.workflows, req.GetExecution().GetWorkflowId())
+	}),
 	workflowservice.WorkflowService_StartWorkflowExecution_FullMethodName: inspect(func(req *workflowservice.StartWorkflowExecutionRequest, r *refs) {
 		r.queue(req.GetTaskQueue())
 		r.workflows = append(r.workflows, req.GetWorkflowId())

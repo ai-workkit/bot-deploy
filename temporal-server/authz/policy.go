@@ -83,6 +83,7 @@ var commonAPIs = union(
 
 var dispatcherAPIs = workflowAPIs(
 	"StartWorkflowExecution", "RequestCancelWorkflowExecution", "ListWorkflowExecutions", "GetWorkflowExecutionHistory",
+	"DescribeWorkflowExecution", // 히스토리가 지워진 실행의 큰 본문을 정리할 때
 	"CreateSchedule", "DescribeSchedule", "UpdateSchedule", "ListSchedules", "DeleteSchedule",
 	// 큐 dispatcher의 활동 워커
 	"DescribeNamespace", "PollActivityTaskQueue", "RecordActivityTaskHeartbeat", "RespondActivityTaskCompleted",

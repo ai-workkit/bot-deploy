@@ -199,6 +199,13 @@ func TestDispatcherAndWorkerRun(t *testing.T) {
 	if _, err := dispatcher.ExecuteWorkflow(ctx, options("long"), "wait"); err != nil {
 		t.Fatal(err)
 	}
+	// 큰 본문의 정리는 끝난 시각과 히스토리가 지워졌는지를 이 조회로 봄
+	if d, err := dispatcher.DescribeWorkflowExecution(ctx, "once", ""); err != nil || d.GetWorkflowExecutionInfo().GetCloseTime() == nil {
+		t.Errorf("디스패처의 끝난 실행 조회: %v, %v", d, err)
+	}
+	if _, err := dispatcher.DescribeWorkflowExecution(ctx, "none", ""); !errors.As(err, new(*serviceerror.NotFound)) {
+		t.Errorf("디스패처의 없는 실행 조회: %v", err)
+	}
 	// 여기까지는 정상 흐름. 거부가 하나라도 있으면 운영에서 경보가 울림
 	for _, r := range s.denied() {
 		t.Errorf("정상 흐름에서 거부됨: %v", r.Tags)
@@ -330,6 +337,9 @@ func TestScheduleCannotBeHijacked(t *testing.T) {
 			Namespace: "bot-runtime", Execution: &common.WorkflowExecution{WorkflowId: scheduler},
 		}); !isDenied(err) {
 			t.Errorf("%s의 스케줄 기록 조회: %v", name, err)
+		}
+		if _, err := c.DescribeWorkflowExecution(ctx, scheduler, ""); !isDenied(err) {
+			t.Errorf("%s의 스케줄 워크플로 조회: %v", name, err)
 		}
 	}
 	if err := s.dispatcher.CancelWorkflow(ctx, scheduler, ""); !isDenied(err) {

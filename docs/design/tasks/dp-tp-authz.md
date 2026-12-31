@@ -114,7 +114,7 @@ func NewAuthorizer(logger log.Logger, metrics metrics.Handler) authorization.Aut
 
 `dispatcher`
 
-- 실행: `StartWorkflowExecution`, `RequestCancelWorkflowExecution`, `ListWorkflowExecutions`, `GetWorkflowExecutionHistory`
+- 실행: `StartWorkflowExecution`, `RequestCancelWorkflowExecution`, `ListWorkflowExecutions`, `GetWorkflowExecutionHistory`, `DescribeWorkflowExecution`(큰 이벤트 본문을 정리할 때 실행의 히스토리가 지워졌는지 봄)
 - 스케줄: `CreateSchedule`, `DescribeSchedule`, `UpdateSchedule`, `ListSchedules`, `DeleteSchedule`
 - 큐 `dispatcher`의 활동 워커: `DescribeNamespace`, `PollActivityTaskQueue`, `RecordActivityTaskHeartbeat`, `RespondActivityTaskCompleted`, `RespondActivityTaskFailed`, `RespondActivityTaskCanceled`, `RecordWorkerHeartbeat`, `ShutdownWorker`
 
@@ -168,7 +168,7 @@ func NewAuthorizer(logger log.Logger, metrics metrics.Handler) authorization.Aut
 
 - 스케줄은 `bot-runtime` 안에서 서버 자신의 워크플로 `temporal-sys-scheduler:<스케줄 ID>`로 돎. 워커가 이 워크플로에 `patch`나 `update` 신호를 보내면 `TERMINATE_OTHER`로 스케줄의 실행을 종료할 수 있었음(`temporaltest`에서 확인)
 - 거부하는 이름, 자리, 역할은 [Temporal 배포](../temporal.md#서버-자신의-큐와-워크플로)의 표
-- 스케줄 워크플로의 기록에는 시스템 워커의 sticky 큐 이름이 있음. 워커가 그 이름과 `normal_name: core`로 폴링하면 스케줄의 작업을 받았음(`temporaltest`에서 확인). 그래서 기록 조회와 작업 토큰도 봄
+- 스케줄 워크플로의 기록에는 시스템 워커의 sticky 큐 이름이 있음. 워커가 그 이름과 `normal_name: core`로 폴링하면 스케줄의 작업을 받았음(`temporaltest`에서 확인). 그래서 기록 조회와 작업 토큰도 봄. 실행 상태 조회도 같은 이름으로 막음
 - `system`이 아닌 역할의 요청이 nil이거나 다른 타입이거나 토큰을 읽지 못하면 거부
 
 ### 실행 파일
@@ -403,7 +403,7 @@ Go 테스트는 `temporal-server/`, 나머지는 `tests/temporal-authz.sh`의 �
 | `TestTerminatePolicyDenied` | 종료 옵션 표의 모든 칸, 여러 명령 가운데 하나만 해당하는 경우, nil과 다른 타입의 요청. 옵션이 없으면 허용 |
 | `TestInternalRefsAreInspected` | `dispatcher`와 `worker`의 모든 API에서 디스크립터에 있는 큐 이름과 워크플로 ID 필드마다 내부 이름을 넣으면 거부, 봇의 이름이면 허용. 서버를 올려 새 필드가 생기면 실패함 |
 | `TestInternalAccessDenied` | 지어낸 토큰, 읽지 못한 요청, Nexus 시스템 엔드포인트, 역할별 허용 |
-| `TestScheduleCannotBeHijacked` | `temporaltest` 서버에서 워커의 `patch`·`update` 신호, 내부 큐 폴링, 기록 조회가 거부되고 스케줄의 실행은 `Running`. 시스템 워커의 폴링과 봇 사이의 신호는 됨 |
+| `TestScheduleCannotBeHijacked` | `temporaltest` 서버에서 워커의 `patch`·`update` 신호, 내부 큐 폴링, 기록 조회, 실행 상태 조회가 거부되고 스케줄의 실행은 `Running`. 시스템 워커의 폴링과 봇 사이의 신호는 됨 |
 | `TestOtherNamespaceDenied` | 다른 네임스페이스와 빈 네임스페이스. `operator`는 허용 |
 | `TestDispatcherAndWorkerRun` | `temporaltest` 서버에 이 Authorizer를 넣고 시작, 폴링, 버전 지정 배치, 스케줄이 끝까지 돎 |
 | `TestSystemPrincipal` | `system`의 `Principal` |
