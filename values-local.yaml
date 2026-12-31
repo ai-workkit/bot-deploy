@@ -205,6 +205,7 @@ langfuse:
         createBuckets:
           - {name: langfuse}
           - {name: langfuse-events, ttl: 7d}
+          - {name: bot-runtime-claim}
           - {name: postgres-backup}
       data:
         size: 5Gi

@@ -233,7 +233,7 @@ services:
           [ "$$tries" -gt 0 ] || { echo "filer가 응답하지 않음" >&2; exit 1; }
           sleep 2
         done
-        for bucket in langfuse langfuse-events; do
+        for bucket in langfuse langfuse-events bot-runtime-claim; do
           has "$$bucket" || weed_shell "s3.bucket.create --name $$bucket"
           has "$$bucket" || { echo "버킷을 만들지 못함: $$bucket" >&2; exit 1; }
         done

@@ -54,12 +54,14 @@
 | `LANGFUSE_CLICKHOUSE_PASSWORD` | `langfuse-clickhouse` / `password` | |
 | `LANGFUSE_S3_ACCESS_KEY` | `langfuse-s3` / `accessKey` | Langfuse와 일일 작업이 씀 |
 | `LANGFUSE_S3_SECRET_KEY` | `langfuse-s3` / `secretKey` | |
+| `CLAIM_S3_DISPATCHER_ACCESS_KEY`, `CLAIM_S3_DISPATCHER_SECRET_KEY` | `claim-s3-dispatcher` / `access-key`, `secret-key` | 디스패처가 [큰 이벤트 본문](#객체-저장소의-계정)을 쓰고 지우는 계정. 새로 정하는 임의 값 |
+| `CLAIM_S3_WORKER_ACCESS_KEY`, `CLAIM_S3_WORKER_SECRET_KEY` | `claim-s3-worker` / `access-key`, `secret-key` | 활동 워커가 큰 이벤트 본문을 읽는 계정. 위와 같음 |
 | `OPENSEARCH_ADMIN_PASSWORD` | `opensearch-admin` / `password` | OpenSearch의 비밀번호 강도 검사를 통과해야 함 |
 | `LANGFUSE_OIDC_CLIENT_ID`, `LANGFUSE_OIDC_CLIENT_SECRET` | `langfuse-oidc` / `client-id`, `client-secret` | IdP에 등록한 Langfuse 클라이언트 |
 | `TEMPORAL_WEB_OIDC_CLIENT_ID`, `TEMPORAL_WEB_OIDC_CLIENT_SECRET` | `temporal-web-oidc` / `client-id`, `client-secret` | #32가 읽을 예정 |
 | `TEMPORAL_CODEC_KEYRING` | `temporal-codec-keyring` / `keyring.json` | Temporal 페이로드를 암호화하는 키 파일. [만들기와 교체](#페이로드-키). 잃으면 진행 중인 실행을 이어 가지 못하므로 서버 밖에도 둠 |
 
-- `langfuse-s3`의 `seaweedfs_s3_config`는 두 `LANGFUSE_S3` 키로 조립함. 구조는 Langfuse 차트가 만드는 것과 같음. `k8s` 명령은 `postgres-backup` 버킷만 쓰는 계정을 더함. 사내와 Compose의 SeaweedFS에는 원격 백업 저장소의 키를 넣지 않음
+- `langfuse-s3`의 `seaweedfs_s3_config`는 두 `LANGFUSE_S3` 키로 조립함. Langfuse 계정의 구조는 Langfuse 차트가 만드는 것과 같고, 큰 본문의 계정 둘을 함께 넣음. `k8s` 명령은 `postgres-backup` 버킷만 쓰는 계정을 더함. 사내와 Compose의 SeaweedFS에는 원격 백업 저장소의 키를 넣지 않음
 - 값의 형식과 강도(길이, 16진수 여부)는 스크립트가 검사하지 않음. 틀리면 해당 구성요소가 시작할 때 실패함
 - `<클러스터>-pg-heartbeat-db` 넷은 쿠버네티스에서 CNPG가 만들고 Compose에는 없음([역할](roles.md)). `secrets.schema.yaml`의 `generated`에 이름만 두고 `.env`에 넣지 않음
 - `temporal-internode-tls`, `temporal-frontend-tls`, `temporal-worker-tls`, `temporal-web-tls`, `bot-dispatcher-tls`, `bot-worker-tls`, `<클러스터>-pg-server-tls` 넷, `pgbouncer-tls`는 cert-manager가 발급([TLS 인증서](tls.md)). `.env`에 넣지 않음
@@ -96,8 +98,24 @@ local/secrets.sh external --store <이름> [--store-kind SecretStore] [--remote-
 ```
 
 - 저장소에는 Secret마다 항목 하나(`<접두어><Secret 이름>`, 접두어 기본값 `bot-platform/`)를 두고 그 속성 이름을 키와 같게 함
-- `seaweedfs_s3_config`는 저장소에 두지 않고 `ExternalSecret`의 템플릿이 S3 키 둘로 조립
+- `seaweedfs_s3_config`는 저장소에 두지 않고 `ExternalSecret`의 템플릿이 `langfuse-s3`, `claim-s3-dispatcher`, `claim-s3-worker`의 키로 조립. 그래서 셋이 모두 저장소에 있어야 `langfuse-s3`가 만들어짐
 - 저장소 이름이 든 출력은 공개 저장소에 커밋하지 않음
+
+## 객체 저장소의 계정
+
+내장 SeaweedFS 한 대에 버킷과 계정을 나눔. 계정의 정책은 `secrets.schema.yaml`의 `seaweedfs`에 있음
+
+| 계정(Secret과 같은 이름) | 버킷 | 할 수 있는 일 | 읽는 프로세스 |
+|---|---|---|---|
+| `claim-s3-dispatcher` | `bot-runtime-claim` | 목록, `claim/`의 쓰기와 지우기. 읽지 못함 | 디스패처 |
+| `claim-s3-worker` | `bot-runtime-claim` | `claim/`의 읽기 | 활동 워커(`core`, `domain-*`, `agent`) |
+
+- 권한의 원본은 [bot-runtime의 표](https://github.com/ai-workkit/bot-runtime/blob/main/docs/design/tasks/rt-claim.md#설정). 서비스 차트는 키를 파일로 붙여 경로를 `CLAIM_S3_ACCESS_KEY_FILE`, `CLAIM_S3_SECRET_KEY_FILE`로 넘기고, `CLAIM_S3_ENDPOINT`는 `http://bot-platform-s3-all-in-one:8333`, `CLAIM_S3_BUCKET`은 `bot-runtime-claim`. 활동 워커를 먼저 켬
+- 워크플로 워커와 `record` 워커에는 붙이지 않음. 워크플로 워커는 이 키가 있으면 시작하지 않음
+- 버킷에 기한과 버전 관리를 두지 않음. 디스패처가 Temporal의 히스토리를 보고 지우며, 기한을 두면 승인을 기다리는 실행의 본문이 먼저 사라지고 버전 관리를 켜면 지운 본문이 남음
+- 정책(`policyNames`)으로 적은 이유: SeaweedFS의 `actions` 형식으로 `List:<버킷>`을 주면 디스패처가 시작할 때 부르는 `HeadBucket`이 403(4.23에서 확인). `Read`를 더하면 통과하지만 본문을 읽을 수 있게 됨
+- Langfuse의 계정은 `Admin`이라 이 버킷에도 닿음. 객체는 bot-runtime의 페이로드 키로 암호화돼 있어 내용은 읽지 못하지만 지울 수는 있음
+- 이미 설치한 환경은 `.env`나 사내 시크릿 저장소에 네 값을 먼저 더함. SeaweedFS는 시작할 때 계정을 읽으므로 값을 만든 뒤 다시 시작함(Compose는 `up -d --force-recreate seaweedfs`, 쿠버네티스는 `kubectl rollout restart deployment/bot-platform-s3-all-in-one`). 그동안 Langfuse가 trace를 받지 못하고 Collector가 다시 보냄
 
 ## 값이 새지 않게 하는 장치
 
@@ -140,6 +158,7 @@ openssl rand -base64 32 | jq -Rrc --arg id "$(date +%Y-%m)" '"TEMPORAL_CODEC_KEY
 `tests/secrets.sh`는 `secrets.schema.yaml`의 키를 차트 템플릿이 읽지 않으면 실패함. 읽는 템플릿이 아직 없는 Secret은 `pending`으로 표시함.
 
 - `k8s: cnpg`인 `pending` 항목은 그때까지 Compose가 읽어야 함. 차트가 읽기 시작하면 표시를 지워야 통과함
+- `claim-s3-dispatcher`, `claim-s3-worker`는 디스패처와 활동 워커의 차트를 더하는 PR(ai-workkit/bot-runtime#179)
 - `runtime-pg-app`, `ontology-pg-app`, 서비스 역할의 `<역할>-db`는 서비스 차트를 더하는 PR([우산 차트](tasks/dp-umbrella.md#서비스-차트-추가))이 읽게 됨
 - `temporal-web-oidc`는 #32
 - `temporal-codec-keyring`은 디스패처, 워커, 게시기, `codec-server`의 차트를 더하는 PR(#35, ai-workkit/bot-runtime#179)

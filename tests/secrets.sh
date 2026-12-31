@@ -104,13 +104,33 @@ files_hold_env_values() {
 
 seaweedfs_config_matches_keys() {
   generate || return 1
-  AK=$(value LANGFUSE_S3_ACCESS_KEY) SK=$(value LANGFUSE_S3_SECRET_KEY) python3 -c '
+  AK=$(value LANGFUSE_S3_ACCESS_KEY) SK=$(value LANGFUSE_S3_SECRET_KEY) python3 - \
+    "$tmp/out/langfuse-s3/seaweedfs_s3_config" "$tmp/out" <<'PY' || return 1
 import json, os, sys
-c = json.load(open(sys.argv[1]))["identities"]
-assert len(c) == 1 and c[0]["name"] == os.environ["AK"]
-assert c[0]["credentials"] == [{"accessKey": os.environ["AK"], "secretKey": os.environ["SK"]}]
-assert c[0]["actions"] == ["Admin", "Read", "Write", "List", "Tagging"]
-' "$tmp/out/langfuse-s3/seaweedfs_s3_config" || return 1
+
+config = json.load(open(sys.argv[1]))
+langfuse, *claims = config["identities"]
+assert langfuse["name"] == os.environ["AK"]
+assert langfuse["credentials"] == [{"accessKey": os.environ["AK"], "secretKey": os.environ["SK"]}]
+assert langfuse["actions"] == ["Admin", "Read", "Write", "List", "Tagging"]
+
+# 큰 본문의 계정 둘. 권한은 bot-runtime의 docs/design/tasks/rt-claim.md 「설정」의 표
+bucket = "arn:aws:s3:::bot-runtime-claim"
+want = {
+    "claim-s3-dispatcher": [(["s3:ListBucket"], [bucket]), (["s3:PutObject", "s3:DeleteObject"], [bucket + "/claim/*"])],
+    "claim-s3-worker": [(["s3:GetObject"], [bucket + "/claim/*"])],
+}
+assert [c["name"] for c in claims] == list(want), "계정 목록이 다름"
+policies = {p["name"]: json.loads(p["content"]) for p in config["policies"]}
+assert list(policies) == list(want), list(policies)
+for account in claims:
+    name = account["name"]
+    key, secret = (open(f"{sys.argv[2]}/{name}/{k}").read() for k in ("access-key", "secret-key"))
+    assert account == {"name": name, "credentials": [{"accessKey": key, "secretKey": secret}], "policyNames": [name]}, name
+    assert policies[name]["Version"] == "2012-10-17"
+    got = [(s["Effect"], s["Action"], s["Resource"]) for s in policies[name]["Statement"]]
+    assert got == [("Allow", *s) for s in want[name]], got
+PY
   [ "$(tail -c1 "$tmp/out/langfuse-s3/seaweedfs_s3_config")" = '}' ] || { echo "끝에 줄바꿈이 있음"; return 1; }
 }
 
@@ -178,8 +198,12 @@ external_template_builds_same_s3_config() {
   { echo '{{ with .Values }}'
     yq -r 'select(.metadata.name == "langfuse-s3") | .spec.target.template.data.seaweedfs_s3_config' "$tmp/external.yaml"
     echo '{{ end }}'; } >"$t/templates/out.yaml"
-  AK=$(value LANGFUSE_S3_ACCESS_KEY) SK=$(value LANGFUSE_S3_SECRET_KEY) \
-    yq -n -o=json '{"accessKey": strenv(AK), "secretKey": strenv(SK)}' >"$tmp/template-values.json"
+  # ExternalSecret의 data가 가리키는 값을 비밀값 파일에서 읽어 템플릿에 넘김
+  yq -o=json -I0 'select(.metadata.name == "langfuse-s3") | .spec.data' "$tmp/external.yaml" | python3 -c '
+import json, sys
+def read(ref):
+    return open("/".join((sys.argv[1], ref["key"].removeprefix("bot-platform/"), ref["property"]))).read()
+print(json.dumps({d["secretKey"]: read(d["remoteRef"]) for d in json.load(sys.stdin)}))' "$tmp/out" >"$tmp/template-values.json" || return 1
   helm template t "$t" -f "$tmp/template-values.json" | yq -o=json -I0 >"$tmp/rendered.json" || return 1
   python3 -c 'import json, sys
 assert json.load(open(sys.argv[1])) == json.load(open(sys.argv[2]))' \
