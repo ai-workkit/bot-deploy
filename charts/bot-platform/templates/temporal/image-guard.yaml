@@ -1,6 +1,6 @@
 {{- /* 이미지가 바뀌면 스키마 Job과 서버가 바로 새 버전으로 가므로 백업과 버전을 확인하는 스크립트만 바꿀 수 있게 함. 쿠버네티스 1.30부터
   Web UI(component: web)는 상태가 없어 막지 않음 */ -}}
-{{- if .Values.tags.data }}
+{{- if and .Values.tags.data (ne (toString .Values.workloads.enabled) "false") }}
 {{- $server := printf "%s-temporal-image" .Release.Name }}
 {{- $job := printf "%s-temporal-job-image" .Release.Name }}
 {{- $message := "Temporal 이미지는 docs/runbooks/temporal-upgrade.sh upgrade로 먼저 올린 뒤 매니페스트를 적용함. 되돌릴 때는 rollback. 급한 패치의 순서는 docs/runbooks/temporal-upgrade.md의 「긴급 패치」" }}
