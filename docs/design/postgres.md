@@ -423,7 +423,7 @@ A는 CNPG `Pooler`(`charts/bot-platform/templates/pooler/`), B와 C는 같은 �
 - 주 서버 없음은 쓰기를 받는 인스턴스가 보이지 않고 WAL을 받는 대기도 없을 때다. 서버 2대 구성에서는 서버마다 자기 Postgres만 수집하므로 주 서버가 죽으면 대기 서버의 Alertmanager가 알린다. 대기 데이터센터에는 적용하지 않는다
 - 복제 지연 지표는 받은 WAL을 모두 재생했으면 연결이 끊긴 대기에서도 0이라 수신 상태를 함께 본다
 - 백업 컨테이너의 지표 파일은 컨테이너가 멈춰도 남는다. 2분 안에 쓴 파일만 보고, 오래되면 지표 없음 경보로 넘어간다
-- exporter의 권한: A는 CNPG가 만든 `pg_monitor` 역할. C는 `pg_monitor`에만 속한 로그인 역할 `postgres_exporter`. superuser가 아니고 비밀번호가 없다. 컨테이너는 `monitor` 네트워크에만 있고 바깥 경로가 없다
+- exporter의 권한: A는 CNPG가 만든 `pg_monitor` 역할. C는 `pg_monitor`와 `pg_use_reserved_connections`에만 속한 로그인 역할 `postgres_exporter`. superuser가 아니고 비밀번호가 없다. 컨테이너는 `monitor` 네트워크에만 있고 바깥 경로가 없다
 - C의 exporter 접속
   - 컨테이너의 uid는 9187. `pg_ident.conf`와 `pg_hba.conf`가 이 uid를 `postgres` DB의 `postgres_exporter`로만 받아들이고, 다른 역할이나 DB를 대면 거부한다. 두 파일은 시작할 때마다 `compose/postgres/entrypoint.sh`가 다시 쓴다
   - `peer` 인증은 uid를 Postgres 컨테이너의 `/etc/passwd`에서 이름으로 바꾸므로 엔트리포인트가 사용자 `postgres_exporter`를 더한다. uid를 바꾸면 `compose/pg-exporter.yaml`과 함께 고친다
@@ -438,6 +438,27 @@ A는 CNPG `Pooler`(`charts/bot-platform/templates/pooler/`), B와 C는 같은 �
 - kubelet의 인증서는 클러스터 CA로 검증한다. kubelet이 스스로 서명한 인증서를 쓰는 클러스터에서는 볼륨 지표가 들어오지 않고 지표 없음 경보가 난다. kubelet에 `serverTLSBootstrap: true`를 켜고 CSR을 승인해 고친다. 개인 맥의 kind는 이 설정이 없고 `hostPath` 볼륨의 사용률도 없어 늘 이 경보가 난다
 - kubelet을 읽는 권한은 `nodes/metrics`까지. `nodes/proxy`는 명령 실행까지 열려 주지 않는다
 - B는 운영 팀이 주는 지표를 받는 방식이 정해지지 않았다. postgres_exporter로 주면 연결, 트랜잭션 ID, 복제 지연, 아카이브 규칙을 그대로 쓴다
+
+#### 연결이 가득 찬 동안의 수집
+
+두 exporter 모두 수집할 때마다 새로 접속한다. 앱이 연결을 다 쓰면 `max_connections` 가운데 superuser 몫 3개만 남고, superuser가 아닌 exporter는 거부된다. 서버가 살아 있어도 지표가 끊겨 1분 뒤 `PostgresPrimaryMissing`이 잘못 울리고, `PostgresConnectionsHigh`는 읽을 값이 없어 울리지 않는다.
+
+2026-12-31에 개인 맥에서 앱 역할로 연결을 모두 연 결과
+
+| 대상 | 예약 | 결과 |
+|---|---|---|
+| C(postgres_exporter 0.21.1) | 없음 | 다시 시작하지 않은 exporter도 다음 수집부터 `remaining connection slots are reserved for roles with the SUPERUSER attribute`로 거부됨. `PostgresPrimaryMissing`이 63초에 울림 |
+| C | 예약 몫 3개와 역할 | 다시 시작한 exporter가 접속함. 주 서버 없음은 울리지 않고 `PostgresConnectionsHigh`가 울림 |
+| A(kind, CNPG 1.31.0, 1인스턴스) | 없음 | 같은 문구로 거부되고 `cnpg_collector_up` 0. 쓰기를 받는 인스턴스를 찾는 `cnpg_pg_replication_in_recovery`가 사라짐 |
+
+```sh
+tests/pg-monitor.sh live     # full_postgres_is_still_monitored. 예약 몫이나 역할을 빼면 실패함
+```
+
+- C는 `compose/postgres.yaml`의 `reserved_connections=3`과 `postgres_exporter`의 `pg_use_reserved_connections`로 고쳤다. 둘 가운데 하나만 있으면 접속하지 못한다
+- 3개인 이유: exporter가 쓰는 것은 1개인데 superuser의 세션도 같은 자리를 먼저 쓴다. 백업(pgBackRest)과 감시(`pg-ops`)가 하나씩 붙어 있을 때까지 남게 했다. superuser 세션이 셋이면 그 수집은 실패하고 다음 수집에서 다시 접속한다
+- 앱이 쓸 수 있는 연결은 97개에서 94개가 된다. Temporal의 상한 80개와 [풀의 상한](#풀-크기)은 그 안이다. `reserved_connections`는 Postgres를 다시 시작해야 바뀐다
+- **A는 고치지 않았다.** 연결이 가득 차면 주 서버 없음이 잘못 울린다. 구분은 [런북](../runbooks/postgres/primary-missing.md#0-연결-고갈인지-확인)에 있다. CNPG가 만든 역할 `cnpg_metrics_exporter`에 같은 역할을 주고 `reserved_connections`를 정하면 접속하는 것은 kind에서 확인했다. 네 클러스터를 다시 시작하고 이미 떠 있는 클러스터에는 SQL을 따로 실행해야 해 따로 정한다
 
 ### 알림
 

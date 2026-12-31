@@ -8,6 +8,21 @@
 - 목표: A는 자동 장애 조치로 2분. 이 경보가 울리고 2분이 더 지나도 남아 있으면 자동 장애 조치가 실패한 것
 - C 서버 2대: 주 서버를 살릴 수 없으면 [수동 승격](../postgres-manual-promote.md#승격). 서버 1대: 아래 [Compose](#compose)
 
+### 0. 연결 고갈인지 확인
+
+A에서는 앱이 연결을 다 써도 지표 수집이 거부돼 이 경보가 울림. 서버는 살아 있으므로 승격하지 않음
+
+```sh
+sql "SELECT pg_is_in_recovery(), count(*) AS used, current_setting('max_connections') AS max FROM pg_stat_activity WHERE backend_type = 'client backend'"
+k logs -c postgres "$(primary)" --since=5m | grep -c 'remaining connection slots are reserved'
+```
+
+| 보이는 것 | 할 일 |
+|---|---|
+| `f`이고 `used`가 `max`에서 3 안쪽, 거부 기록이 있음 | [연결 고갈](connections-exhausted.md). 연결이 풀리면 다음 수집에서 경보도 풀림 |
+| `f`인데 연결이 남음 | 서버가 아니라 수집 쪽. Prometheus의 `up`과 `NetworkPolicy`를 봄 |
+| 접속하지 못하거나 `t` | 1로 |
+
 ### 1. 어디서 멈췄는지 확인
 
 ```sh
@@ -96,7 +111,7 @@ sql 'SELECT application_name, state, sync_state FROM pg_stat_replication'
 
 ## Compose
 
-서버 1대이거나, 서버는 살아 있고 Postgres만 멈췄을 때
+서버 1대이거나, 서버는 살아 있고 Postgres만 멈췄을 때. 연결 고갈로는 이 경보가 울리지 않음(지표 수집의 몫을 따로 남김). 첫 명령에서 `$pg`가 떠 있으면 `csql`이 되는지부터 봄
 
 ```sh
 dc ps -a "$pg" "$pg-backup"
