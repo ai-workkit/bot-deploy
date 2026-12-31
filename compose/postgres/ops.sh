@@ -62,7 +62,9 @@ FROM pg_stat_archiver;
 SQL
 }
 
-# postgres_exporter가 접속하는 역할. pg_monitor에만 속하고 비밀번호가 없음. 어긋난 것만 고치므로 평소에는 쓰지 않음
+# postgres_exporter가 접속하는 역할. 비밀번호가 없고 아래 두 역할에만 속함. 어긋난 것만 고치므로 평소에는 쓰지 않음
+#   pg_monitor                   지표 읽기
+#   pg_use_reserved_connections  앱이 연결을 다 써도 reserved_connections 몫으로 접속. 없으면 주 서버 없음 경보가 잘못 울림
 # 초기화한 뒤에 더한 역할이라 여기서 맞춤. 옛 데이터 폴더, 복구한 서버, 승격한 대기에도 적용되고 대기에는 복제됨
 exporter_role() {
   sql <<'SQL'
@@ -73,9 +75,11 @@ FROM pg_authid WHERE rolname = 'postgres_exporter' AND (NOT rolcanlogin OR NOT r
   OR rolcreaterole OR rolreplication OR rolbypassrls OR rolpassword IS NOT NULL) \gexec
 SELECT format('REVOKE %s FROM postgres_exporter GRANTED BY %s CASCADE', roleid::regrole, grantor::regrole)
 FROM pg_auth_members WHERE member = 'postgres_exporter'::regrole
-  AND (roleid <> 'pg_monitor'::regrole OR admin_option OR set_option OR NOT inherit_option) \gexec
-SELECT 'GRANT pg_monitor TO postgres_exporter WITH INHERIT TRUE, SET FALSE'
-WHERE NOT EXISTS (SELECT FROM pg_auth_members WHERE member = 'postgres_exporter'::regrole) \gexec
+  AND (roleid NOT IN ('pg_monitor'::regrole, 'pg_use_reserved_connections'::regrole)
+    OR admin_option OR set_option OR NOT inherit_option) \gexec
+SELECT format('GRANT %s TO postgres_exporter WITH INHERIT TRUE, SET FALSE', r)
+FROM unnest(ARRAY['pg_monitor', 'pg_use_reserved_connections']::regrole[]) r
+WHERE NOT EXISTS (SELECT FROM pg_auth_members WHERE roleid = r AND member = 'postgres_exporter'::regrole) \gexec
 SQL
 }
 

@@ -4,6 +4,7 @@
 
 - `PostgresConnectionsHigh`(티켓): 연결이 `max_connections`(100)의 80%를 2분 넘게 넘음
 - 다 차면 앱의 새 접속이 `remaining connection slots are reserved`로 거부됨. superuser 몫이 남아 있어 아래 명령은 됨
+- A에서는 지표 수집도 함께 거부돼 이 경보 대신 `PostgresPrimaryMissing`(호출)이 울림. C는 지표 수집의 몫을 따로 남겨 이 경보가 울림([이유](../../design/postgres.md#연결이-가득-찬-동안의-수집))
 - 봇 서비스는 풀을 거치고 상한이 있음([풀 크기](../../design/postgres.md#풀-크기)). 넘치면 풀에서 기다림. Temporal, Langfuse, 마이그레이션은 바로 접속함
 
 ## 1. 누가 쓰는지
@@ -46,7 +47,7 @@ sql "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE usename
 
 ## Compose
 
-`sql` 대신 `csql`로 같은 질의를 씀. 풀은 관리 화면을 열어 두지 않아 로그로 봄
+앱이 쓸 수 있는 연결은 94개(superuser 몫 3개, 지표 수집 몫 3개). `sql` 대신 `csql`로 같은 질의를 씀. 풀은 관리 화면을 열어 두지 않아 로그로 봄
 
 ```sh
 csql "SELECT usename, application_name, state, count(*) FROM pg_stat_activity WHERE backend_type = 'client backend' GROUP BY 1, 2, 3 ORDER BY 4 DESC"

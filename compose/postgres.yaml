@@ -124,6 +124,7 @@ services:
     command:
       - -clisten_addresses=*
       - -cmax_connections=100
+      - -creserved_connections=3
       - -cshared_buffers=${RUNTIME_PG_SHARED_BUFFERS:?}
       - -cshared_preload_libraries=pg_stat_statements,pgaudit
     configs:
@@ -180,7 +181,7 @@ services:
 
   runtime-pg-backup:
     <<: *backup
-    labels: {bot-platform.config: "0f5e384c5dae"}
+    labels: {bot-platform.config: "384c591db993"}
     environment:
       <<: *environment
       PG_ROLE: runtime
@@ -217,6 +218,7 @@ services:
     command:
       - -clisten_addresses=*
       - -cmax_connections=100
+      - -creserved_connections=3
       - -cshared_buffers=${ONTOLOGY_PG_SHARED_BUFFERS:?}
       - -cshared_preload_libraries=pg_stat_statements,pgaudit
     configs:
@@ -272,7 +274,7 @@ services:
 
   ontology-pg-backup:
     <<: *backup
-    labels: {bot-platform.config: "0f5e384c5dae"}
+    labels: {bot-platform.config: "384c591db993"}
     environment:
       <<: *environment
       PG_ROLE: ontology
@@ -309,6 +311,7 @@ services:
     command:
       - -clisten_addresses=*
       - -cmax_connections=100
+      - -creserved_connections=3
       - -cshared_buffers=${TEMPORAL_PG_SHARED_BUFFERS:?}
       - -cshared_preload_libraries=pg_stat_statements,pgaudit
     configs:
@@ -343,7 +346,7 @@ services:
 
   temporal-pg-backup:
     <<: *backup
-    labels: {bot-platform.config: "0f5e384c5dae"}
+    labels: {bot-platform.config: "384c591db993"}
     environment:
       <<: *environment
       PG_ROLE: temporal
@@ -380,6 +383,7 @@ services:
     command:
       - -clisten_addresses=*
       - -cmax_connections=100
+      - -creserved_connections=3
       - -cshared_buffers=${LANGFUSE_PG_SHARED_BUFFERS:?}
       - -cshared_preload_libraries=pg_stat_statements,pgaudit
     configs:
@@ -414,7 +418,7 @@ services:
 
   langfuse-pg-backup:
     <<: *backup
-    labels: {bot-platform.config: "0f5e384c5dae"}
+    labels: {bot-platform.config: "384c591db993"}
     environment:
       <<: *environment
       PG_ROLE: langfuse

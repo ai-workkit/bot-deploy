@@ -3,7 +3,7 @@
 # 사용법: tests/pg-monitor.sh [static|live]
 #   인자 없음  전부
 #   static     규칙 테스트, 설정 문법, Helm과 Compose와 대시보드의 대조. promtool과 amtool이 없으면 docker로 돌림
-#   live       Compose로 runtime-pg와 수집 쪽을 띄워 지표 이름, exporter의 권한, 경보, 웹훅까지 확인하고 나머지 Postgres 셋을 더 띄움. 만든 것은 끝나면 지움
+#   live       Compose로 runtime-pg와 수집 쪽을 띄워 지표 이름, exporter의 권한, 경보, 웹훅, 연결이 가득 찬 동안의 수집까지 확인하고 나머지 Postgres 셋을 더 띄움. 만든 것은 끝나면 지움
 # 테스트 함수는 이름으로 부름
 # shellcheck disable=SC2329
 set -uo pipefail
@@ -281,12 +281,12 @@ denies() {
 }
 
 exporter_is_not_superuser() { exporter_is_limited runtime; }
-# exporter_is_limited <이름>: 접속 옵션을 세션에서 풀어도 pg_monitor의 권한만 남음
+# exporter_is_limited <이름>: 접속 옵션을 세션에서 풀어도 지표 읽기와 예약 접속의 권한만 남음
 exporter_is_limited() {
   local out writable='SET default_transaction_read_only = off'
   out=$(as_exporter "$1" '' -c 'SET ROLE NONE' -c 'SELECT session_user, current_user, rolsuper FROM pg_roles WHERE rolname = current_user' \
-    -c 'SELECT roleid::regrole FROM pg_auth_members WHERE member = session_user::regrole')
-  [ "$out" = $'postgres_exporter|postgres_exporter|f\npg_monitor' ] || { echo "$out"; return 1; }
+    -c 'SELECT roleid::regrole FROM pg_auth_members WHERE member = session_user::regrole ORDER BY roleid::regrole::text')
+  [ "$out" = $'postgres_exporter|postgres_exporter|f\npg_monitor\npg_use_reserved_connections' ] || { echo "$out"; return 1; }
   denies 'permission denied to set role "postgres"' as_exporter "$1" '' -c 'SET ROLE NONE' -c 'SET ROLE postgres' &&
     denies 'permission denied for schema ops' as_exporter "$1" '' -c 'SELECT * FROM ops.heartbeat' &&
     denies 'permission denied for schema public' as_exporter "$1" '' -c "$writable" -c 'CREATE TABLE public.probe (id int)' &&
@@ -312,9 +312,11 @@ exporter_role_is_repaired() {
 exporter_role_state() {
   admin "SELECT rolcanlogin, rolinherit, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls, rolpassword IS NULL
     FROM pg_authid WHERE rolname = 'postgres_exporter'" "SELECT roleid::regrole, inherit_option, set_option, admin_option
-    FROM pg_auth_members WHERE member = 'postgres_exporter'::regrole"
+    FROM pg_auth_members WHERE member = 'postgres_exporter'::regrole ORDER BY roleid::regrole::text"
 }
-exporter_role_is_exact() { [ "$(exporter_role_state)" = $'t|t|f|f|f|f|f|t\npg_monitor|t|f|f' ]; }
+exporter_role_is_exact() {
+  [ "$(exporter_role_state)" = $'t|t|f|f|f|f|f|t\npg_monitor|t|f|f\npg_use_reserved_connections|t|f|f' ]
+}
 
 # 역할을 맞추는 문장만 실패하게 멤버십 표를 잠금. 1분 넘게 이어지면 헬스체크가 알리고 풀리면 해소됨
 exporter_role_failure_is_reported() {
@@ -333,6 +335,45 @@ admin() {
   local sql args=()
   for sql in "$@"; do args+=(-c "$sql"); done
   dc exec -T -u postgres runtime-pg psql -XAtq -v ON_ERROR_STOP=1 -d postgres "${args[@]}"
+}
+
+# 앱이 연결을 다 쓴 동안 다시 시작한 exporter가 접속하고, 주 서버 없음이 아니라 연결 수 경보가 울림
+full_postgres_is_still_monitored() {
+  until_ok 60 app_takes_every_connection || return 1
+  # 예약 몫 셋 가운데 둘을 superuser(백업과 감시)가 쓰는 동안에도 접속함
+  admin 'SELECT pg_sleep(3600)' >/dev/null 2>&1 &
+  admin 'SELECT pg_sleep(3600)' >/dev/null 2>&1 &
+  local rc=0
+  until_ok 30 superusers_hold 2 && dc restart runtime-pg-exporter && until_ok 60 collectors_succeed runtime &&
+    until_ok 240 firing PostgresConnectionsHigh runtime-pg || rc=1
+  app_is_refused || rc=1
+  lacks 'ALERTS{alertname="PostgresPrimaryMissing",cluster="runtime-pg",alertstate="firing"}' ||
+    { echo "떠 있는 runtime-pg에서 주 서버 없음 경보가 남"; rc=1; }
+  admin "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE query LIKE 'SELECT pg_sleep(3600)%'" || rc=1
+  wait
+  return "$rc"
+}
+superusers_hold() {
+  [ "$(admin "SELECT count(*) FROM pg_stat_activity WHERE usename = 'postgres' AND query = 'SELECT pg_sleep(3600)'")" = "$1" ]
+}
+# as_app <명령>...: 앱 역할의 접속 정보로 실행
+# shellcheck disable=SC2016
+as_app() {
+  dc exec -T runtime-pg sh -c 'PGPASSWORD=$(cat /run/secrets/pg-app-password) PGHOST=127.0.0.1 PGUSER=runtime \
+    PGDATABASE=runtime PGSSLMODE=require exec "$@"' sh "$@" 2>&1
+}
+app_is_refused() { denies 'remaining connection slots are reserved' as_app psql -XAtqc 'SELECT 1'; }
+# 남은 연결을 앱 역할로 모두 엶. 센 뒤에 남이 하나를 쓰면 pgbench가 접속하지 못하고 끝나므로 다시 부름
+# shellcheck disable=SC2016
+app_takes_every_connection() {
+  local free
+  ! app_is_refused || return 0
+  free=$(admin "SELECT current_setting('max_connections')::int - current_setting('superuser_reserved_connections')::int
+    - current_setting('reserved_connections')::int - count(*)
+    FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid <> pg_backend_pid()") || return 1
+  as_app bash -c 'pgbench -n -c "$1" -T 3600 -f <(echo "SELECT pg_sleep(3600)")' bash "$free" >/dev/null &
+  sleep 3
+  app_is_refused
 }
 
 every_cluster_is_monitored() {
@@ -401,6 +442,7 @@ if [ "$mode" != static ]; then
     run stopped_postgres_pages_and_resolves
     run exporter_role_is_repaired
     run exporter_role_failure_is_reported
+    run full_postgres_is_still_monitored
     run every_cluster_is_monitored
   fi
 fi

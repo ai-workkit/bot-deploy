@@ -20,7 +20,7 @@
 | `ontology` | `action_audit` | 로그인하지 않음 | 액션 기록 표의 쓰기를 pgAudit이 남기는 기준([감사 로그](postgres.md#감사-로그)). 구성원이 없음 |
 | 둘 다 | `runtime`, `ontology` | 마이그레이션 | DB 소유자. 서비스는 이 역할로 접속하지 않음 |
 | A의 넷 모두 | `heartbeat` | `<클러스터>-pg-heartbeat` 파드 | `postgres` DB 접속과 `ops.heartbeat`의 `at` 열 `UPDATE`만([백업](postgres.md#cloudnativepg-백업)). C는 백업 컨테이너가 유닉스 소켓으로 써서 이 역할이 없음 |
-| Compose의 넷 모두 | `postgres_exporter` | 지표 수집 | `pg_monitor`만. 비밀번호가 없고 유닉스 소켓으로만 접속. 백업 컨테이너가 만듦([수집](postgres.md#수집)) |
+| Compose의 넷 모두 | `postgres_exporter` | 지표 수집 | `pg_monitor`(지표 읽기)와 `pg_use_reserved_connections`(앱이 연결을 다 써도 [예약 몫](postgres.md#연결이-가득-찬-동안의-수집)으로 접속). 둘 다 `SET ROLE`과 다시 주기는 못 함. 비밀번호가 없고 유닉스 소켓으로만 접속. 백업 컨테이너가 만듦([수집](postgres.md#수집)) |
 
 - 로그인 역할은 모두 `NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`
 - ontology 저장소의 설계에 있는 `ontology_migrator`는 만들지 않음. DB 소유자 `ontology`가 그 일을 함([마이그레이션 계약](tasks/dp-migrate.md#마이그레이션-역할은-db-소유자))
