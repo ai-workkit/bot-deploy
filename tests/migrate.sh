@@ -21,11 +21,6 @@ tag=t$$
 export COMPOSE_PROJECT_NAME=migrate-test-$$
 site=$tmp/site
 db_container=migrate-test-db-$$
-network=charts/bot-platform/templates/network
-ingress=charts/bot-platform/templates/ingress
-obs=charts/bot-platform/templates/obs
-monitor=charts/bot-platform/templates/pg-monitor
-security=charts/bot-platform/templates/pg-security
 
 dc() { docker compose --env-file "$site/env/local.env" --env-file "$site/test.env" -f "$site/compose/compose.yaml" "$@"; }
 
@@ -160,12 +155,9 @@ unknown_database_rejected() {
 
 # make_site <폴더>: 규칙 검사에 필요한 파일의 사본. migrate.yaml은 예시 서비스
 make_site() {
-  mkdir -p "$1/tests" && cp -R alerts compose env sql versions.yaml "$1" && cp tests/compose.sh "$1/tests" &&
-    cp "$fixtures/migrate.yaml" "$1/compose/migrate.yaml" &&
-    mkdir -p "$1/$network" "$1/$ingress" "$1/$obs" "$1/$security" "$1/$monitor" && cp "$network/_egress-proxy.sh.tpl" "$1/$network" &&
-    cp "$ingress/_edge-proxy.sh.tpl" "$1/$ingress" &&
-    cp "$obs/_daily.mjs.tpl" "$obs/_dashboards.json.tpl" "$1/$obs" && cp "$security"/_audit-*.tpl "$1/$security" &&
-    cp "$monitor/_alertmanager.sh.tpl" "$1/$monitor"
+  mkdir -p "$1/tests" "$1/charts/bot-platform" && cp -R alerts compose env sql versions.yaml "$1" &&
+    cp tests/compose.sh "$1/tests" && cp -R charts/bot-platform/templates "$1/charts/bot-platform" &&
+    cp "$fixtures/migrate.yaml" "$1/compose/migrate.yaml"
 }
 
 compose_fixture_passes_rules() {
