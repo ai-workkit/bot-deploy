@@ -621,7 +621,6 @@ go run ./tools/values-diff
 
 ## 다른 저장소에 남는 일
 
-- bot-approval `migrations/0004_drop_proposal_content.sql` 첫 줄에 `-- bot-migrate: contract after=0003`이 필요함. 지시문 없이 네 파일을 적용하면 `0004`에서 거부되고, 넣으면 처음 배포에서 네 파일이 모두 적용됨(시제품 확인). 아직 배포한 적이 없어 파일을 고쳐도 됨
 - bot-approval, bot-runtime, ontology: 「서비스 저장소가 할 일」. ontology의 버전 간 확인은 ai-workkit/ontology#13
 - GHCR 패키지를 공개로 바꾸는 일: 조직 관리자
 
@@ -631,14 +630,14 @@ go run ./tools/values-diff
 - `cap_drop: [ALL]`에 `DAC_READ_SEARCH`만 더한 root가 소유자가 다른 0600 비밀번호 파일을 읽음. 빼면 배포가 실패함
 - `docker compose run`이 끝난 `migrate-install`을 배포마다 다시 실행하고 돌던 서비스는 건드리지 않음
 - Helm hook Job이 실패하면 `helm upgrade`가 실패하고 돌던 Deployment의 이미지와 파드가 그대로임. hook 주석을 빼면 `kind_failed_job_keeps_old_service`가 실패함
+- 이미지 발행 워크플로가 `main`에서 `GITHUB_TOKEN`의 `packages: write`만으로 `ghcr.io/ai-workkit/migrate`에 올림
 
 ## 확인 못 한 것
 
 클러스터와 레지스트리가 필요한 것
 
 - Argo CD의 `PreSync` 대응과 실패 뒤 재시도. 문서로만 확인하고 적용해 보지 못함
-- CNPG가 띄운 Postgres에 마이그레이션 Job이 붙는 것과 `runtime-pg-app` Secret의 키. kind 테스트의 Postgres는 Compose와 같은 시작 스크립트로 띄운 것이고 `Cluster` 정의와는 이름만 대조함. kind 스모크(#5)는 서비스를 켜지 않아 Job이 없음. 서비스를 더하는 ai-workkit/bot-runtime#30에서 확인
-- 이미지 발행 워크플로. `main`에 병합된 뒤 처음 돎. [미확인] 이 조직에서 `GITHUB_TOKEN`의 `packages: write`만으로 새 GHCR 패키지가 만들어지는지
+- CNPG가 띄운 Postgres에 마이그레이션 Job이 붙는 것과 `runtime-pg-app` Secret의 키. kind 테스트의 Postgres는 Compose와 같은 시작 스크립트로 띄운 것이고 `Cluster` 정의와는 이름만 대조함. kind 스모크(#5)는 서비스를 켜지 않아 Job이 없음. 서비스를 더하는 PR에서 확인
 
 운영에서 정할 것
 
