@@ -107,7 +107,7 @@
 | `langfuse.clickhouse.cluster.image` | `docker.io/clickhouse/clickhouse-server` | `26.8.36.3` | `sha256:d426d2f612e1e189c90f9a3f8dcd85a03c6851273833817a296bb327e63aa7a7` |
 | `langfuse.clickhouse.keeper.image` | `docker.io/clickhouse/clickhouse-keeper` | `26.8.36.3` | `sha256:a847f2f30ac6950828d6f2413828adeeee4c9d261cb88f88eb6f1606a5f5a062` |
 | `langfuse.s3.image` | `docker.io/chrislusf/seaweedfs` | `4.23` | `sha256:c6d6fb84b081f1f09bb089184ff4b45d2f163a1bfa8b354d04cf400c6e06f242` |
-| `opensearch.image` | `docker.io/opensearchproject/opensearch` | `3.10.1` | `sha256:e4376b22e50c281676aba06a35eefcb28c6481d956ac751c71f2a4551eb4a108` |
+| `opensearch.image` | `ghcr.io/ai-workkit/opensearch` | `3.10.1-410b4b647fad` | `sha256:75fdaa948d1011df5a7767a53917ad03be3194437612ad6a2ab4918857b83804` |
 | `opensearch.persistence.image`, `imageTag` | `docker.io/library/busybox` | `1.37.0` | `sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028` |
 
 - 다이제스트는 2026-12-22에 `crane digest <저장소>:<태그>`로 조회한 멀티 아키텍처 인덱스 값. 구현 때 다시 조회하고, 다르면 태그가 옮겨진 것이므로 PR에 적음

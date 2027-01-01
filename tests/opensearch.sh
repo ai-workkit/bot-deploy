@@ -3,7 +3,7 @@
 # 되는 요청의 원본은 ontology의 search/opensearch/opensearch.go. 권한 표는 docs/design/opensearch.md 「계정」
 # 사용법: tests/opensearch.sh [static]
 #   인자 없음  전부
-#   static     차트와 Compose의 설정만. 컨테이너를 띄우지 않음
+#   static     차트와 Compose의 설정, 이미지의 태그만. 컨테이너를 띄우지 않음
 # 테스트 함수는 마지막 반복문에서 이름으로 부름. 작은따옴표 안의 $는 yq 변수. A && B || { 실패 }는 둘 중 하나라도 실패하면 실패
 # shellcheck disable=SC2015,SC2016,SC2329
 set -uo pipefail
@@ -13,7 +13,9 @@ mode=${1:-all}
 case $mode in all | static) ;; *) echo "사용법: tests/opensearch.sh [static]" >&2; exit 2 ;; esac
 chart=charts/bot-platform
 accounts=$chart/templates/opensearch
-for tool in docker helm yq curl; do
+tools="docker helm yq git"
+[ "$mode" = static ] || tools="$tools curl openssl crane"
+for tool in $tools; do
   command -v "$tool" >/dev/null || { echo "${tool} 없음" >&2; exit 2; }
 done
 while read -r archive; do
@@ -23,7 +25,7 @@ done < <(yq '.dependencies[] | .name + "-" + .version + ".tgz"' "$chart/Chart.ya
 tmp=$(mktemp -d)
 name=opensearch-test-$$
 image=bot-deploy-opensearch-test:$$
-trap 'docker rm -f -v "$name" >/dev/null 2>&1; docker image rm "$image" >/dev/null 2>&1; rm -rf "$tmp"' EXIT
+trap 'docker rm -f -v "$name" "$name-plugin" >/dev/null 2>&1; docker image rm "$image" >/dev/null 2>&1; rm -rf "$tmp"' EXIT
 trap 'exit 130' INT TERM
 
 same() { diff <(printf '%s\n' "$1") <(printf '%s\n' "$2") || { echo "$3"; return 1; }; }
@@ -68,6 +70,37 @@ image_is_pinned_version_with_nori() {
   [ "$(grep -c "^FROM .*docker.io/opensearchproject/opensearch:$want@sha256:[0-9a-f]\{64\}\( AS plugin\)\{0,1\}$" images/opensearch/Dockerfile)" -eq 2 ] ||
     { echo "기반 이미지가 $want 이 아님"; return 1; }
   docker build -q -t "$image" images/opensearch >"$tmp/build" 2>&1 || { cat "$tmp/build"; return 1; }
+}
+
+pinned_ref() { yq '.images[] | select(.name == "opensearch") | .repository + ":" + .tag + "@" + .digest' versions.yaml; }
+
+# 태그의 뒤 12자는 images/opensearch/의 트리 해시. Compose의 이미지 셋도 같은 다이제스트를 씀(Helm은 tests/schema.sh가 봄)
+pinned_tag_matches_source() {
+  local tree version
+  # 커밋하지 않은 변경도 봄. 저장소의 인덱스는 건드리지 않음
+  cp "$(git rev-parse --git-path index)" "$tmp/index" &&
+    GIT_INDEX_FILE=$tmp/index git add -A images/opensearch &&
+    tree=$(GIT_INDEX_FILE=$tmp/index git write-tree --prefix=images/opensearch/) || return 1
+  version=$(sed -n 's|^FROM docker.io/opensearchproject/opensearch:\([^@]*\)@.*|\1|p' images/opensearch/Dockerfile)
+  same "ghcr.io/ai-workkit/opensearch:$version-${tree:0:12}" "$(pinned_ref | cut -d@ -f1)" "images/opensearch/의 태그" &&
+    same "$(pinned_ref | sed 'p;p')" "$(yq '.services | (.opensearch, .opensearch-accounts, .pg-audit-index) | .image' compose/data.yaml)" "Compose의 이미지"
+}
+
+# files <폴더>: 파일마다 sha256과 경로
+files() { (cd "$1" && find . -type f -exec openssl sha256 -r {} + | LC_ALL=C sort -k2); }
+
+# 고정한 이미지에서 소스가 더한 것은 맨 위 층 하나. 그 층의 파일이 방금 빌드한 것과 같은지 두 아키텍처에서 봄
+pinned_plugin_matches_source() {
+  local arch ref layer dir=usr/share/opensearch/plugins/analysis-nori
+  mkdir -p "$tmp/built/${dir%/*}" && docker create --name "$name-plugin" "$image" >/dev/null &&
+    docker cp "$name-plugin:/$dir" "$tmp/built/$dir" >/dev/null 2>&1 && docker rm -v "$name-plugin" >/dev/null || return 1
+  [ -n "$(files "$tmp/built")" ] || { echo "빌드한 이미지에 플러그인이 없음"; return 1; }
+  ref=$(pinned_ref | sed 's/:[^:@]*@/@/')
+  for arch in amd64 arm64; do
+    layer=$(crane manifest --platform "linux/$arch" "$ref" | yq -p=json -oy '.layers[-1].digest') && mkdir -p "$tmp/pinned/$arch" &&
+      crane blob "${ref%@*}@$layer" | tar -xz -C "$tmp/pinned/$arch" || return 1
+    same "$(files "$tmp/built")" "$(files "$tmp/pinned/$arch")" "$arch 플러그인 파일" || return 1
+  done
 }
 
 # code <계정> <메서드> <경로> [본문]: 그 계정으로 보낸 요청의 상태 코드. 답은 $tmp/body
@@ -211,8 +244,8 @@ rerun_changes_password() {
 }
 
 ran=0 failed=0
-tests=(targets_run_same_script)
-[ "$mode" = static ] || tests+=(image_is_pinned_version_with_nori server_starts accounts_are_created indexer_reindexes
+tests=(targets_run_same_script pinned_tag_matches_source)
+[ "$mode" = static ] || tests+=(image_is_pinned_version_with_nori pinned_plugin_matches_source server_starts accounts_are_created indexer_reindexes
   api_searches_korean indexer_has_nothing_else api_has_nothing_else rerun_changes_password)
 for t in "${tests[@]}"; do
   ran=$((ran + 1))

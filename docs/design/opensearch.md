@@ -55,10 +55,9 @@
 - 플러그인은 빌드할 때 받아 sha256으로 확인함. 띄울 때 받는 방법(차트의 `plugins.enabled`)은 쓰지 않음. 파드가 바깥에 나가야 하고 받은 내용을 고정할 수 없음
 - 플러그인은 서버와 버전이 정확히 같아야 뜸. OpenSearch를 올릴 때 Dockerfile의 기반 이미지 둘, 플러그인의 주소와 sha256을 함께 올림. 기반 이미지가 `versions.yaml`의 버전과 다르면 `tests/opensearch.sh`가 실패함
 - 발행은 Temporal [서버 이미지](temporal.md#서버-이미지)와 같음. 태그는 `<OpenSearch 버전>-<images/opensearch/의 트리 해시 앞 12자>`. 브랜치에 push하면 `.github/workflows/opensearch-image.yml`이 `ghcr.io/ai-workkit/opensearch`로 발행하고 실행 요약에 다이제스트를 남김
-- 발행한 뒤 같은 커밋에서 고칠 곳
-  - `versions.yaml`의 `opensearch`, `charts/bot-platform/values.yaml`의 `opensearch.image`, `compose/data.yaml`의 이미지 셋(`opensearch`, `opensearch-accounts`, `pg-audit-index`), [우산 차트 계약](tasks/dp-umbrella.md)의 이미지 표
-  - `tests/opensearch.sh`에 고정한 이미지의 태그와 플러그인 파일이 `images/opensearch`와 같은지 보는 검사
-- 처음 발행한 패키지는 비공개임. 공개로 바꾸기 전에는 로그인한 곳에서만 받을 수 있음
+- 이미지를 바꾸면 발행한 뒤 다음 커밋에서 함께 고칠 곳: `versions.yaml`의 `opensearch`, `charts/bot-platform/values.yaml`의 `opensearch.image`, `compose/data.yaml`의 이미지 셋(`opensearch`, `opensearch-accounts`, `pg-audit-index`), [우산 차트 계약](tasks/dp-umbrella.md)의 이미지 표
+- 배포가 믿는 것은 다이제스트. `tests/opensearch.sh`가 고정한 태그를 `images/opensearch/`의 트리 해시와, 고정한 이미지의 플러그인 파일을 소스에서 다시 빌드한 것과 비교함
+- 패키지를 공개로 바꾸기 전에는 `docker login ghcr.io`를 한 곳에서만 받을 수 있음. 사내 클러스터에는 그 뒤에 배포함
 
 ## 남은 위험
 
@@ -72,6 +71,7 @@
 |---|---|
 | 세 대상이 같은 스크립트와 역할을 쓰고 비밀값 셋만 읽음 | `targets_run_same_script` |
 | 플러그인이 고정한 버전의 서버에서 뜨고 조사를 떼어 찾음 | `image_is_pinned_version_with_nori`, `api_searches_korean` |
+| 배포에 고정한 이미지의 태그와 플러그인이 소스와 같음 | `pinned_tag_matches_source`, `pinned_plugin_matches_source` |
 | 색인기가 재색인의 요청을 모두 할 수 있음 | `indexer_reindexes` |
 | 색인기는 읽기, 찾기, 문서 지우기, 매핑과 설정 바꾸기를 못 함 | `indexer_has_nothing_else` |
 | 찾는 쪽은 찾기만 하고 만드는 중인 색인을 못 봄 | `api_has_nothing_else` |

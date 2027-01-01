@@ -168,7 +168,7 @@ services:
 
   opensearch:
     <<: *common
-    image: docker.io/opensearchproject/opensearch:3.10.1@sha256:e4376b22e50c281676aba06a35eefcb28c6481d956ac751c71f2a4551eb4a108
+    image: ghcr.io/ai-workkit/opensearch:3.10.1-410b4b647fad@sha256:75fdaa948d1011df5a7767a53917ad03be3194437612ad6a2ab4918857b83804
     stop_grace_period: 1m
     environment:
       node.name: opensearch-cluster-master-0
@@ -211,7 +211,7 @@ services:
   opensearch-accounts:
     <<: *common
     labels: {bot-platform.config: "b3429e1663cb"}
-    image: docker.io/opensearchproject/opensearch:3.10.1@sha256:e4376b22e50c281676aba06a35eefcb28c6481d956ac751c71f2a4551eb4a108
+    image: ghcr.io/ai-workkit/opensearch:3.10.1-410b4b647fad@sha256:75fdaa948d1011df5a7767a53917ad03be3194437612ad6a2ab4918857b83804
     restart: "no"
     entrypoint: [bash, -o, pipefail, /etc/opensearch-accounts/accounts.sh]
     read_only: true
@@ -233,7 +233,7 @@ services:
   pg-audit-index:
     <<: *common
     labels: {bot-platform.config: "e5b35a2ab42b"}
-    image: docker.io/opensearchproject/opensearch:3.10.1@sha256:e4376b22e50c281676aba06a35eefcb28c6481d956ac751c71f2a4551eb4a108
+    image: ghcr.io/ai-workkit/opensearch:3.10.1-410b4b647fad@sha256:75fdaa948d1011df5a7767a53917ad03be3194437612ad6a2ab4918857b83804
     restart: "no"
     entrypoint: [bash, -o, pipefail, /etc/pg-audit/index.sh]
     read_only: true

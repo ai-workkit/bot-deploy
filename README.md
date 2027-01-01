@@ -24,7 +24,7 @@ ai-workkit 봇 플랫폼을 사내 쿠버네티스(Helm), 쿠버네티스 없는
 | `egress-allow.yaml` | 구성요소별 외부 호스트 허용 목록([아웃바운드와 네트워크 정책](docs/design/egress.md)) | 있음 |
 | `sql/roles/` | 서비스별 로그인 역할과 권한 SQL, 비상 접속 스크립트([역할과 비상 접속](docs/design/roles.md)) | 있음. CNPG 파드에서 비상 접속은 못 해 봄 |
 | `tools/migrate`, `images/migrate/` | 스키마 마이그레이션 도구와 이미지([계약](docs/design/tasks/dp-migrate.md)) | 있음. 이 도구를 쓰는 서비스는 아직 없음 |
-| `images/opensearch/` | 한국어 형태소 분석을 더한 OpenSearch 이미지([이미지](docs/design/opensearch.md#이미지)) | 발행 전. 배포는 아직 공식 이미지를 씀 |
+| `images/opensearch/` | 한국어 형태소 분석을 더한 OpenSearch 이미지([이미지](docs/design/opensearch.md#이미지)) | 있음 |
 | `tools/pg-capacity` | 표별 첫해 용량 산정, 사내 볼륨이 산정값의 3배인지 검사, 실제 증가량과 비교([Postgres 첫해 용량](docs/measurements/postgres-capacity.md)) | 있음. 첫 달 비교는 운영 뒤 |
 | `tools/restore-check` | 매주 원격 백업을 별도 인스턴스에 복구해 확인하는 도구와 이미지([복구 리허설](docs/design/postgres.md#복구-리허설)) | 있음. 이미지 발행 전이라 꺼져 있음 |
 | `values-diff-allow.yaml`, `tools/values-diff` | 환경별 값 차이 허용 목록과 검사기 | 있음 |
@@ -172,11 +172,11 @@ tests/pg-security.sh          # 평문 거부, 복제 인증서, 감사 기록�
 tests/pg-security.sh render   # 렌더링 검사만
 ```
 
-OpenSearch의 이미지와 온톨로지 계정의 권한은 이미지를 빌드해 하나만 띄워 확인한다. `docker`, `helm`, `yq`, `curl`이 필요하고 플러그인을 받으므로 인터넷에 닿아야 한다.
+OpenSearch의 이미지와 온톨로지 계정의 권한은 이미지를 빌드해 하나만 띄워 확인한다. 배포에 고정한 이미지의 태그와 플러그인도 소스와 비교한다. `docker`, `helm`, `yq`, `curl`, `crane`이 필요하고 플러그인과 고정한 이미지를 받으므로 인터넷에 닿아야 한다.
 
 ```sh
 tests/opensearch.sh          # 한국어 찾기, 계정마다 되는 요청과 거부되는 요청
-tests/opensearch.sh static   # Helm과 Compose의 대조만
+tests/opensearch.sh static   # Helm과 Compose의 대조, 이미지의 태그만
 ```
 
 Temporal persistence 부하 테스트는 `docker`, Go, `openssl`, `yq`가 필요하다. `temporal-pg`와 Temporal을 새 Compose 프로젝트로 띄우고 끝나면 지운다.
