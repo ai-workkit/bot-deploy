@@ -448,6 +448,7 @@ UI 이미지(2.61.0)는 환경 변수를 설정 파일 틀 `config/docker.yaml`�
 | 워커의 SDK | 라벨 `bot-platform/metrics: temporal-sdk`인 파드의 9090 | 같은 네트워크에서 별칭 `temporal-sdk`를 쓰는 컨테이너의 9090 |
 
 - 규칙이 읽는 지표만 저장함. 서버 하나가 큐 몇 개로도 시계열 약 1만 9천 개를 내고 큐마다 늘어남. 새 지표를 규칙에 쓰면 두 수집 설정의 목록에도 더함. 빠지면 `tests/temporal-monitor.sh static`이 실패함
+- `temporal-sdk` 수집은 Go의 GC 지표 셋도 남김. 규칙이 읽지 않고 [bot-runtime ADR-0001](https://github.com/ai-workkit/bot-runtime/blob/main/docs/decisions/0001-언어-선택.md)의 「다시 볼 조건」을 판정할 때 봄. 이름표가 없고 프로세스 하나에 시계열 10개. 관문은 이 수집에 들지 않음
 - `temporal-metrics`를 `monitor`와 나눈 이유: 워커는 신뢰할 수 없는 입력을 읽는데 `monitor`에는 인증 없는 Alertmanager와 Postgres exporter가 있음. Prometheus는 두 네트워크에 모두 붙음
 - Prometheus의 조회 API는 인증이 없어 워커가 닿지 못하게 막음. 닿으면 Postgres 지표를 읽고 무거운 조회로 경보를 멈출 수 있음
   - Compose는 `--web.listen-address=127.0.0.1:9090`으로 컨테이너 안에서 오는 접속만 받음
@@ -464,7 +465,7 @@ UI 이미지(2.61.0)는 환경 변수를 설정 파일 틀 `config/docker.yaml`�
 
 ### 워커가 맞출 것
 
-bot-runtime의 워커는 아직 지표를 내지 않아 SDK 패널은 비어 있음. 서비스를 더하는 PR이 아래를 맞춤.
+bot-runtime의 디스패처, 워커, 게시기는 1~3을 맞춰 지표를 냄. 이 저장소가 아직 그 서비스를 띄우지 않아 SDK 패널은 비어 있음. 서비스를 더하는 PR이 4를 맞춤.
 
 1. `client.Options.MetricsHandler`에 `go.temporal.io/sdk/contrib/tally`의 핸들러를 넣고 `0.0.0.0:9090/metrics`에 냄
 2. 이름은 `NewPrometheusNamingScope`로 맞춤(`_total`, `_seconds`)
