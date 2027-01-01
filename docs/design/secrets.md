@@ -19,7 +19,7 @@
 - 저장소 루트의 `.env`(`--env`로 바꿈). 권한이 0600이 아니면 거부
 - 한 줄에 `이름=값`. 값은 `=` 뒤의 글자 그대로이고 셸로 실행하지 않음. 따옴표로 시작하는 값, 앞뒤 공백, CR, 같은 이름 두 번은 거부
 - `#`로 시작하는 줄과 빈 줄은 무시
-- 서비스 역할 비밀번호(`*_DB_PASSWORD` 중 `BOT_*`, `ONTOLOGY_{ANALYST,API,DERIVE,SYNC}_*`)와 `OPENSEARCH_ADMIN_PASSWORD`는 `"`, `\`가 있으면 거부. PgBouncer의 `userlist.txt`와 OpenSearch 헬스체크의 curl 설정이 큰따옴표 안에 값을 그대로 넣음. 다른 값은 그대로 받음
+- 서비스 역할 비밀번호(`*_DB_PASSWORD` 중 `BOT_*`, `ONTOLOGY_{ANALYST,API,DERIVE,SYNC,EXPORT,BACKUP}_*`)와 `OPENSEARCH_ADMIN_PASSWORD`는 `"`, `\`가 있으면 거부. PgBouncer의 `userlist.txt`와 OpenSearch 헬스체크의 curl 설정이 큰따옴표 안에 값을 그대로 넣음. 다른 값은 그대로 받음
 - 개인 맥에서 `.env`가 없으면 `local/up.sh`와 `local/kind-up.sh`가 `local/random-env.sh`의 무작위 값으로 만듦. 이전 데이터 볼륨이나 클러스터가 남아 있으면 만들지 않고 멈춤
 - 아래 이름이 하나라도 없거나 비면 이름을 모두 알리고 아무것도 만들지 않음
 
@@ -41,6 +41,8 @@
 | `ONTOLOGY_API_DB_PASSWORD` | `ontology-api-db` / `password` | 위와 같음 |
 | `ONTOLOGY_DERIVE_DB_PASSWORD` | `ontology-derive-db` / `password` | 위와 같음 |
 | `ONTOLOGY_SYNC_DB_PASSWORD` | `ontology-sync-db` / `password` | 위와 같음 |
+| `ONTOLOGY_EXPORT_DB_PASSWORD` | `ontology-export-db` / `password` | 위와 같음 |
+| `ONTOLOGY_BACKUP_DB_PASSWORD` | `ontology-backup-db` / `password` | 위와 같음 |
 | `POSTGRES_REPLICATION_PASSWORD` | `postgres-replication` / `password` | Compose 서버 2대의 대기 복제. 쿠버네티스에서는 쓰지 않음. 두 서버가 같은 값 |
 | `POSTGRES_BACKUP_PASSPHRASE` | `postgres-backup-cipher` / `passphrase` | pgBackRest 저장소 암호. 위와 같음. 잃으면 백업을 읽을 수 없으므로 서버 밖에도 둠 |
 | `POSTGRES_BACKUP_S3_ACCESS_KEY`, `POSTGRES_BACKUP_S3_SECRET_KEY` | `postgres-backup-s3` / `access-key`, `secret-key` | 원격 백업 저장소. 로컬 쿠버네티스에서는 내장 SeaweedFS의 백업 계정이 됨. 로컬 Compose는 원격 저장소를 쓰지 않지만 빈 값은 거부되므로 아무 값이나 적음 |
@@ -56,12 +58,15 @@
 | `LANGFUSE_S3_SECRET_KEY` | `langfuse-s3` / `secretKey` | |
 | `CLAIM_S3_DISPATCHER_ACCESS_KEY`, `CLAIM_S3_DISPATCHER_SECRET_KEY` | `claim-s3-dispatcher` / `access-key`, `secret-key` | 디스패처가 [큰 이벤트 본문](#객체-저장소의-계정)을 쓰고 지우는 계정. 새로 정하는 임의 값 |
 | `CLAIM_S3_WORKER_ACCESS_KEY`, `CLAIM_S3_WORKER_SECRET_KEY` | `claim-s3-worker` / `access-key`, `secret-key` | 활동 워커가 큰 이벤트 본문을 읽는 계정. 위와 같음 |
+| `ACTION_LOG_S3_EXPORT_ACCESS_KEY`, `ACTION_LOG_S3_EXPORT_SECRET_KEY` | `action-log-s3-export` / `access-key`, `secret-key` | [액션 기록의 덤프](#액션-기록의-저장소)를 쓰는 계정. 로컬 쿠버네티스에서는 내장 SeaweedFS의 계정이 됨. Compose는 아직 쓰지 않지만 빈 값은 거부되므로 아무 값이나 적음 |
+| `ACTION_LOG_S3_VERIFY_ACCESS_KEY`, `ACTION_LOG_S3_VERIFY_SECRET_KEY` | `action-log-s3-verify` / `access-key`, `secret-key` | 덤프를 검사하는 계정. 위와 같음 |
+| `ACTION_LOG_S3_BACKUP_ACCESS_KEY`, `ACTION_LOG_S3_BACKUP_SECRET_KEY` | `action-log-s3-backup` / `access-key`, `secret-key` | 액션 본문을 백업하는 계정. 위와 같음 |
 | `OPENSEARCH_ADMIN_PASSWORD` | `opensearch-admin` / `password` | OpenSearch의 비밀번호 강도 검사를 통과해야 함 |
 | `LANGFUSE_OIDC_CLIENT_ID`, `LANGFUSE_OIDC_CLIENT_SECRET` | `langfuse-oidc` / `client-id`, `client-secret` | IdP에 등록한 Langfuse 클라이언트 |
 | `TEMPORAL_WEB_OIDC_CLIENT_ID`, `TEMPORAL_WEB_OIDC_CLIENT_SECRET` | `temporal-web-oidc` / `client-id`, `client-secret` | #32가 읽을 예정 |
 | `TEMPORAL_CODEC_KEYRING` | `temporal-codec-keyring` / `keyring.json` | Temporal 페이로드를 암호화하는 키 파일. [만들기와 교체](#페이로드-키). 잃으면 진행 중인 실행을 이어 가지 못하므로 서버 밖에도 둠 |
 
-- `langfuse-s3`의 `seaweedfs_s3_config`는 두 `LANGFUSE_S3` 키로 조립함. Langfuse 계정의 구조는 Langfuse 차트가 만드는 것과 같고, 큰 본문의 계정 둘을 함께 넣음. `k8s` 명령은 `postgres-backup` 버킷만 쓰는 계정을 더함. 사내와 Compose의 SeaweedFS에는 원격 백업 저장소의 키를 넣지 않음
+- `langfuse-s3`의 `seaweedfs_s3_config`는 두 `LANGFUSE_S3` 키로 조립함. Langfuse 계정의 구조는 Langfuse 차트가 만드는 것과 같고, 큰 본문의 계정 둘을 함께 넣음. `k8s` 명령은 `postgres-backup` 버킷만 쓰는 계정과 액션 기록의 계정 셋을 더함. 사내와 Compose의 SeaweedFS에는 원격 백업 저장소와 액션 기록 저장소의 키를 넣지 않음
 - 값의 형식과 강도(길이, 16진수 여부)는 스크립트가 검사하지 않음. 틀리면 해당 구성요소가 시작할 때 실패함
 - `<클러스터>-pg-heartbeat-db` 넷은 쿠버네티스에서 CNPG가 만들고 Compose에는 없음([역할](roles.md)). `secrets.schema.yaml`의 `generated`에 이름만 두고 `.env`에 넣지 않음
 - `temporal-internode-tls`, `temporal-frontend-tls`, `temporal-worker-tls`, `temporal-web-tls`, `bot-dispatcher-tls`, `bot-worker-tls`, `<클러스터>-pg-server-tls` 넷, `pgbouncer-tls`는 cert-manager가 발급([TLS 인증서](tls.md)). `.env`에 넣지 않음
@@ -117,6 +122,23 @@ local/secrets.sh external --store <이름> [--store-kind SecretStore] [--remote-
 - Langfuse의 계정은 `Admin`이라 이 버킷에도 닿음. 객체는 bot-runtime의 페이로드 키로 암호화돼 있어 내용은 읽지 못하지만 지울 수는 있음
 - 이미 설치한 환경은 `.env`나 사내 시크릿 저장소에 네 값을 먼저 더함. SeaweedFS는 시작할 때 계정을 읽으므로 값을 만든 뒤 다시 시작함(Compose는 `up -d --force-recreate seaweedfs`, 쿠버네티스는 `kubectl rollout restart deployment/bot-platform-s3-all-in-one`). 그동안 Langfuse가 trace를 받지 못하고 Collector가 다시 보냄
 
+## 액션 기록의 저장소
+
+ontology의 액션 기록을 날마다 내보내는 작업 셋의 버킷과 계정. 권한의 원본은 [ontology의 표](https://github.com/ai-workkit/ontology/blob/main/docs/design/worm-export.md#권한)
+
+| 계정(Secret과 같은 이름) | 버킷 | 할 수 있는 일 | DB 역할 |
+|---|---|---|---|
+| `action-log-s3-export` | `action-log-worm`(Object Lock) | `action-log/`의 버전 목록, 읽기, 쓰기, 보관 기간 걸기와 읽기. 지우지 못함 | `ontology_export` |
+| `action-log-s3-verify` | `action-log-worm` | 위에서 쓰기와 보관 기간 걸기를 뺀 것 | 없음 |
+| `action-log-s3-backup` | `action-log-body` | 버전 관리 상태, 목록, `action-body/`의 쓰기와 지우기. 읽지 못함 | `ontology_backup` |
+
+- 사내의 저장소는 정하지 않음. Object Lock의 compliance 모드를 지원하고 이 배포 밖에 있어야 함. SeaweedFS의 잠금은 S3 API에서만 지켜져 filer나 디스크에 닿는 사람은 지울 수 있음. 정하면 그 저장소에 같은 권한의 계정 셋을 만들고 키를 위 Secret에 둠
+- 계정을 내장 SeaweedFS에 만드는 곳은 로컬 쿠버네티스뿐. 버킷은 값 파일을 맞추려고 사내 차트에도 비어 있는 채로 생기지만 닿는 계정은 Langfuse의 `Admin`뿐이라 작업이 쓰지 못함. Compose에는 버킷도 만들지 않음
+- 서비스 차트는 키를 `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`로 넘기고 버킷은 `ACTION_LOG_WORM_BUCKET`, `ACTION_LOG_BODY_BUCKET`, 주소는 `AWS_ENDPOINT_URL_S3`. 작업마다 자기 계정 하나만 붙임
+- 원본과 다른 곳 하나: `action-log/`에 `ListBucket`을 더 줌. SeaweedFS 4.23은 접두어를 붙인 버전 목록을 `ListBucketVersions`가 아니라 접두어 자원의 `ListBucket`으로 검사해, 없으면 `export`와 `verify-export`가 403으로 실패함. 버전 목록으로 이미 보이는 이름만 보임
+- 복원(`restore -bodies`)에 필요한 본문 읽기는 어느 계정에도 주지 않음. 사람이 복원할 때 따로 만듦
+- 본문 백업에는 사람이 지워 달라고 한 글이 들 수 있어 `action-log-body`에 버전 관리를 켜지 않음. 켜면 `backup`이 실패함
+
 ## 값이 새지 않게 하는 장치
 
 - 스크립트는 `set +x`로 시작하고 값을 명령 인자로 넘기지 않음. 오류에는 파일 경로, 줄 번호, 변수 이름만 씀
@@ -159,6 +181,7 @@ openssl rand -base64 32 | jq -Rrc --arg id "$(date +%Y-%m)" '"TEMPORAL_CODEC_KEY
 
 - `k8s: cnpg`인 `pending` 항목은 그때까지 Compose가 읽어야 함. 차트가 읽기 시작하면 표시를 지워야 통과함
 - `claim-s3-dispatcher`, `claim-s3-worker`는 디스패처와 활동 워커의 차트를 더하는 PR(ai-workkit/bot-runtime#179)
+- `action-log-s3-export`, `action-log-s3-verify`, `action-log-s3-backup`은 ontology의 내보내기 워커 셋을 더하는 PR
 - `runtime-pg-app`, `ontology-pg-app`, 서비스 역할의 `<역할>-db`는 서비스 차트를 더하는 PR([우산 차트](tasks/dp-umbrella.md#서비스-차트-추가))이 읽게 됨
 - `temporal-web-oidc`는 #32
 - `temporal-codec-keyring`은 디스패처, 워커, 게시기, `codec-server`의 차트를 더하는 PR(#35, ai-workkit/bot-runtime#179)

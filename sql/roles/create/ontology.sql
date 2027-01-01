@@ -12,6 +12,10 @@
 \ir login.sql
 \set role ontology_sync
 \ir login.sql
+\set role ontology_export
+\ir login.sql
+\set role ontology_backup
+\ir login.sql
 
 -- pgAudit의 객체 감사 기준(pgaudit.role). 권한만 받고 아무도 이 역할이 되지 못함
 SELECT 'CREATE ROLE action_audit' WHERE to_regrole('action_audit') IS NULL \gexec

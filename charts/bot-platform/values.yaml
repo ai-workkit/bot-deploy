@@ -147,6 +147,9 @@ postgres:
       ontology_analyst: {}
       ontology_api: {}
       ontology_derive: {}
+      # 액션 기록의 일일 내보내기와 본문 백업(ontology 저장소의 docs/design/worm-export.md). 서비스는 아직 없음
+      ontology_export: {}
+      ontology_backup: {}
       ontology_sync:
         setRole:
           - ontology_sync_alert
@@ -886,6 +889,10 @@ langfuse:
           - {name: langfuse-events, ttl: 7d}
           # bot-runtime의 큰 이벤트 본문. 디스패처가 지우므로 기한을 두지 않음. 버전 관리를 켜면 지운 본문이 남음
           - {name: bot-runtime-claim}
+          # 액션 기록의 덤프와 본문 백업(docs/design/secrets.md 「액션 기록의 저장소」). 로컬에서만 씀
+          # 본문 백업에 버전 관리를 켜면 지운 개인정보가 남음
+          - {name: action-log-worm, objectLock: true}
+          - {name: action-log-body}
           # 로컬의 Postgres 백업
           - {name: postgres-backup}
     image:

@@ -206,6 +206,8 @@ langfuse:
           - {name: langfuse}
           - {name: langfuse-events, ttl: 90d}
           - {name: bot-runtime-claim}
+          - {name: action-log-worm, objectLock: true}
+          - {name: action-log-body}
           - {name: postgres-backup}
       data:
         size: 1200Gi

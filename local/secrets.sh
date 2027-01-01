@@ -146,6 +146,11 @@ lookup() {
   done
 }
 
+# 이 명령이 만드는 설정에 넣을 계정
+seaweedfs_accounts() {
+  CMD=$cmd yq -r '.secrets[] | select(has("seaweedfs") and (.seaweedfsOnly // strenv(CMD)) == strenv(CMD)) | .name' "$schema"
+}
+
 # seaweedfs_config <값을 찾는 함수>
 # 내장 SeaweedFS의 S3 계정 설정. 첫 계정은 Langfuse 차트가 만드는 것과 같은 구조이고 나머지는 스키마의 정책만 받음
 # 함수는 <Secret> <키>를 받아 found를 정함. 값은 인자가 아닌 환경 변수로 yq에 넘김
@@ -157,7 +162,7 @@ seaweedfs_config() {
   config=$(AK=$ak SK=$found yq -n -o=json -I0 '{"identities": [{"name": strenv(AK),
     "credentials": [{"accessKey": strenv(AK), "secretKey": strenv(SK)}],
     "actions": ["Admin", "Read", "Write", "List", "Tagging"]}]}')
-  for name in $(yq -r '.secrets[] | select(has("seaweedfs")) | .name' "$schema"); do
+  for name in $(seaweedfs_accounts); do
     "$get" "$name" access-key
     ak=$found
     "$get" "$name" secret-key
@@ -333,7 +338,7 @@ external_manifests() {
   [ -n "$store" ] || die "external에는 --store가 필요함"
   # 저장소에서 받은 값을 External Secrets의 템플릿이 같은 구조로 조립함
   template=$(seaweedfs_config external_name | sed 's/"__\([A-Za-z0-9_]*\)__"/{{ .\1 | toJson }}/g')
-  accounts=$(yq -r '.secrets[] | select(has("seaweedfs")) | .name' "$schema")
+  accounts=$(seaweedfs_accounts)
   for name in $(cut -d'|' -f1 <<<"$entries" | uniq); do
     keys=$(awk -F'|' -v s="$name" '$1 == s && $4 == "" && $5 == "" { print $2 }' <<<"$entries")
     [ -n "$keys" ] || continue
