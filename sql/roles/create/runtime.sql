@@ -28,3 +28,7 @@ ALTER ROLE bot_budget_api CONNECTION LIMIT 4;
 \set role bot_external_worker
 \ir login.sql
 ALTER ROLE bot_external_worker CONNECTION LIMIT 4;
+-- ontology 저장소의 수집기. inbox를 읽는 쪽이라 ontology-pg가 아니라 여기에 있음
+\set role bot_ontology_collector
+\ir login.sql
+ALTER ROLE bot_ontology_collector CONNECTION LIMIT 4;
