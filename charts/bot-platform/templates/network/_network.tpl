@@ -39,6 +39,8 @@ components:
   migrate: {app.kubernetes.io/name: migrate, app.kubernetes.io/instance: {{ $instance }}}
   # 외부 호스트가 없어 egress 그룹이 아닌 봇 서비스. 관문·워커·게시기는 아래 gateway, worker, outbox
   dispatcher: {app.kubernetes.io/name: dispatcher, app.kubernetes.io/instance: {{ $instance }}}
+  # worker 가운데 활동 워커. 워크플로 워커는 객체 저장소를 읽지 않음
+  worker-activity: {bot-platform/egress: worker, bot-runtime/mode: activity}
   {{- range $group, $_ := .Values.egress.allow }}
   {{ $group }}: {bot-platform/egress: {{ $group }}}
   egress-{{ $group }}: {app.kubernetes.io/name: egress-{{ $group }}, app.kubernetes.io/instance: {{ $instance }}}
@@ -90,6 +92,9 @@ paths:
   - {from: dispatcher, to: runtime-pooler-rw, ports: [5432]}
   - {from: worker, to: runtime-pooler-rw, ports: [5432]}
   - {from: outbox, to: runtime-pooler-rw, ports: [5432]}
+  # 128KiB를 넘는 이벤트 본문(docs/design/secrets.md 「객체 저장소의 계정」)
+  - {from: dispatcher, to: s3, ports: [8333]}
+  - {from: worker-activity, to: s3, ports: [8333]}
   {{- range $group, $_ := .Values.egress.allow }}
   - {from: {{ $group }}, to: egress-{{ $group }}, ports: [3128]}
   {{- end }}

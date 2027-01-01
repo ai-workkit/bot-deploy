@@ -45,7 +45,7 @@
 - 접속 수 상한은 Postgres의 `CONNECTION LIMIT`. 서버 연결을 세며 여섯의 합 24는 runtime 쓰기 풀의 상한 24와 `max_connections` 100 안. 역할을 더 만들려면 풀의 상한도 올려야 함. 4는 추정한 시작값
 - 전용 워커에 `bot_worker`를 주지 않는 이유: 웹 페이지를 여는 프로세스라 표를 읽거나 쓸 권한이 없어야 함. 자리(`slot`)를 얻고 반납하는 일은 `bot_worker`가 함
 - 서비스는 풀로만 접속함. 풀에서 역할 하나가 쓰는 서버 연결은 파드를 모두 합쳐 4개까지라 넘는 요청은 오류 없이 기다림([풀 크기](postgres.md#풀-크기))
-- 네트워크 정책은 표의 네 구성요소에서 `runtime-pooler-rw`로 가는 길만 엶. 어느 역할로 접속하는지는 비밀번호가 가름
+- DB로 가는 네트워크 정책은 표의 네 구성요소에서 `runtime-pooler-rw`로 가는 길만 엶. 어느 역할로 접속하는지는 비밀번호가 가름
 - 여섯 프로세스의 배포 매니페스트는 아직 없음. 서비스를 더하는 PR이 위의 역할, 비밀값, 파드 라벨을 씀. 디스패처의 라벨은 `app.kubernetes.io/name: dispatcher`와 `app.kubernetes.io/instance: <릴리스>`, 관문과 워커, 게시기는 [egress의 라벨](egress.md#봇-서비스를-더하는-pr이-할-일)
 
 그 밖의 bot-runtime 명령
