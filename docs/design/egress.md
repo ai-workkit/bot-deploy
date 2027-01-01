@@ -59,7 +59,7 @@ egress-<구성요소>(Envoy, 허용 목록) ──▶ 외부 호스트:443      
 - `tests/egress.sh`: 구성요소 다섯 × 호스트 전부에서 자기 목록만 열림. 샌드박스 없이 띄운 `worker` 라벨 파드와 라벨 없는 파드의 직접 접속 실패. 상위 프록시 경유. 외부 호스트 자리는 시험용 서버
 - 같은 테스트의 Compose 부분: `EGRESS_EXTRA_WORKER`에 적은 호스트가 워커에서만 열리고 나머지 네 구성요소에서는 거부됨. 빈 값은 `compose config`가, 워커와 guard에 겹치는 호스트는 `compose/deploy.sh`가 거부함
 - `tests/egress.sh static`: 직접 연결로 렌더링한 `egress-proxy-external`의 모든 대상이 `except`에 사설 대역 세 개와 `169.254.0.0/16`을 둠. 렌더링 결과만 보며 접속은 확인하지 않음
-- 같은 정적 검사: 렌더링한 파드와 CloudNativePG·ClickHouse 운영자가 만드는 파드마다 자기 NetworkPolicy가 있음. 모든 파드를 고르는 정책(`default-deny`, `allow-dns`)과 바깥을 여는 공용 정책(`egress-proxy-external`, `postgres-backup-external`), 묶음 라벨만 보는 정책(`bot-platform/egress`, `bot-platform/metrics`)은 세지 않음. 정책의 상대 파드에 라벨이 비어 있으면 실패하므로 `_network.tpl`의 `paths`가 `components`에 없는 이름을 쓰면 드러남. 운영자가 만드는 파드의 라벨은 검사에 적은 값이며 실제 파드와의 대조는 아님
+- 같은 정적 검사: 렌더링한 파드와 CloudNativePG·ClickHouse 운영자가 만드는 파드마다 자기 NetworkPolicy가 있음. 모든 파드를 고르는 정책(`default-deny`, `allow-dns`)과 바깥을 여는 공용 정책(`egress-proxy-external`, `postgres-backup-external`), 묶음 라벨만 보는 정책(`bot-platform/egress`, `bot-platform/metrics`)은 세지 않음. 정책의 상대 파드에 라벨이 비어 있으면 실패하므로 `_network.tpl`의 `paths`가 `components`에 없는 이름을 쓰면 드러남. 봇 파드 가운데 디스패처와 활동 워커만 객체 저장소의 8333에 닿음. 운영자가 만드는 파드의 라벨은 검사에 적은 값이며 실제 파드와의 대조는 아님
 - `tests/egress-components.sh`: 정책을 적용한 채 `values-local.yaml`로 kind에 설치해 운영자, Postgres 3인스턴스 복제, ClickHouse, Langfuse, Collector, Temporal, OpenSearch가 모두 준비 상태가 되고, 관측 일일 작업이 Collector로 보낸 trace가 ClickHouse에 저장됨
 
 ## 봇 서비스를 더하는 PR이 할 일
@@ -67,7 +67,7 @@ egress-<구성요소>(Envoy, 허용 목록) ──▶ 외부 호스트:443      
 1. 파드 라벨 `bot-platform/egress: <구성요소>`, Compose는 `networks: [app, egress-<구성요소>]`
 2. 환경 변수 `HTTPS_PROXY=http://egress-<구성요소>:3128`. `HTTP_PROXY`는 두지 않음(평문은 거부됨)
 3. `NO_PROXY`에 내부 이름: Helm은 `.svc,.cluster.local`과 점 없는 서비스 이름, Compose는 서비스 이름
-4. Temporal, PgBouncer, OpenSearch, Collector처럼 내부에서 부르는 곳을 `_network.tpl`의 `paths`에 더함. PgBouncer의 대상 이름은 `runtime-pooler-rw`, `ontology-pooler-rw`, `ontology-pooler-ro`이고 포트는 5432. `gateway`, `dispatcher`, `worker`, `outbox`에서 `runtime-pooler-rw`로 가는 길과 마이그레이션 Job(`migrate` 파드)이 `runtime-pg`와 `ontology-pg`에 닿는 경로는 이미 있음
+4. Temporal, PgBouncer, OpenSearch, Collector처럼 내부에서 부르는 곳을 `_network.tpl`의 `paths`에 더함. PgBouncer의 대상 이름은 `runtime-pooler-rw`, `ontology-pooler-rw`, `ontology-pooler-ro`이고 포트는 5432. `gateway`, `dispatcher`, `worker`, `outbox`에서 `runtime-pooler-rw`로 가는 길과 마이그레이션 Job(`migrate` 파드)이 `runtime-pg`와 `ontology-pg`에 닿는 경로는 이미 있음. `dispatcher`와 활동 워커(`worker-activity`)에서 객체 저장소로 가는 길도 있음([큰 이벤트 본문](secrets.md#객체-저장소의-계정))
 5. 새 외부 호스트는 `egress-allow.yaml`에 이유와 함께 더함
 6. Temporal 워커는 SDK 지표를 [정한 라벨과 포트](temporal.md#워커가-맞출-것)로 냄
 

@@ -329,6 +329,60 @@ sys.exit(1 if errors else 0)
 PY
 }
 
+# 봇 파드에서 객체 저장소로 가는 길. 파드의 라벨은 bot-runtime 차트가 붙이는 것
+# claim_store_paths <helm template 인자>...
+claim_store_paths() {
+  render "$@" --show-only "${network#"$chart/"}/policies.yaml" >"$tmp/render.yaml" || return 1
+  yq -o=json -I0 '.' "$tmp/render.yaml" >"$tmp/render.json" || return 1
+  PYTHONUTF8=1 python3 - "$tmp/render.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as f:
+    policies = [d["spec"] for d in map(json.loads, f) if d]
+
+
+def pod(name, **labels):
+    return {"app.kubernetes.io/name": name, "app.kubernetes.io/instance": "bot-platform",
+            **{k.replace("__", "/").replace("_", "-"): v for k, v in labels.items()}}
+
+
+worker = {"bot_platform__egress": "worker", "bot_platform__metrics": "temporal-sdk", "bot_runtime__queue": "core"}
+store = pod("s3")
+pods = {
+    "dispatcher": (pod("dispatcher", bot_platform__metrics="temporal-sdk"), {8333}),
+    "worker-activity": (pod("worker", **worker, bot_runtime__mode="activity"), {8333}),
+    "worker-workflow": (pod("worker", **worker, bot_runtime__mode="workflow"), set()),
+    "record-worker": (pod("record-worker", bot_platform__metrics="temporal-sdk"), set()),
+    "gateway": (pod("gateway", bot_platform__egress="gateway"), set()),
+    "publisher": (pod("publisher", bot_platform__egress="outbox", bot_platform__metrics="temporal-sdk"), set()),
+    "codec-server": (pod("codec-server"), set()),
+    "budget-api": (pod("budget-api"), set()),
+}
+
+
+def selects(selector, labels):
+    return (selector.get("matchLabels") or {}).items() <= labels.items()
+
+
+# 한쪽 방향에서 상대에게 열린 포트
+def opened(direction, peer_key, own, other):
+    return {port["port"] for p in policies if selects(p["podSelector"], own) for rule in p.get(direction) or []
+            if any("podSelector" in peer and "namespaceSelector" not in peer and selects(peer["podSelector"], other)
+                   for peer in rule.get(peer_key) or [])
+            for port in rule.get("ports") or []}
+
+
+errors = []
+for name, (labels, want) in pods.items():
+    for side, got in (("보내는 쪽", opened("egress", "to", labels, store)), ("받는 쪽", opened("ingress", "from", store, labels))):
+        if got != want:
+            errors.append(f"{name}: {side}에 열린 포트 {sorted(got)}, 있어야 할 것 {sorted(want)}")
+print("\n".join(errors))
+sys.exit(1 if errors else 0)
+PY
+}
+
 static_tests() {
   local t
   for t in allow_lists_match every_allowed_host_has_reason worker_and_guard_lists_are_disjoint \
@@ -352,6 +406,8 @@ static_tests() {
   run every_pod_has_policy_migrate every_pod_has_policy -f values-local.yaml --skip-schema-validation \
     --set-json "migrate.image=$image" --set-json 'migrate.services={"example":{"database":"runtime"}}' \
     --set-json "example={\"image\":$image}"
+  run claim_store_paths_local claim_store_paths -f values-local.yaml
+  run claim_store_paths_company claim_store_paths "${company[@]}"
   run direct_excludes_private_local direct_excludes_private -f values-local.yaml
   run direct_excludes_private_company direct_excludes_private "${company[@]}"
 }

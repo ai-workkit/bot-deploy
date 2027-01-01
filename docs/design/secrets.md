@@ -119,6 +119,8 @@ local/secrets.sh external --store <이름> [--store-kind SecretStore] [--remote-
 
 - 권한의 원본은 [bot-runtime의 표](https://github.com/ai-workkit/bot-runtime/blob/main/docs/design/tasks/rt-claim.md#설정). 서비스 차트는 키를 파일로 붙여 경로를 `CLAIM_S3_ACCESS_KEY_FILE`, `CLAIM_S3_SECRET_KEY_FILE`로 넘기고, `CLAIM_S3_ENDPOINT`는 `http://bot-platform-s3-all-in-one:8333`, `CLAIM_S3_BUCKET`은 `bot-runtime-claim`. 활동 워커를 먼저 켬
 - 워크플로 워커와 `record` 워커에는 붙이지 않음. 워크플로 워커는 이 키가 있으면 시작하지 않음
+- 네트워크 정책은 디스패처와 활동 워커에서 SeaweedFS의 S3 포트(8333)로 가는 길만 엶. 활동 워커는 `bot-platform/egress: worker`와 bot-runtime 차트가 붙이는 `bot-runtime/mode: activity`로 고름. 관리 포트와 다른 봇 파드는 막힘.
+- 켜기 전에 디스패처의 `DescribeWorkflowExecution`을 허용하는 [Temporal 서버 이미지](temporal.md#서버-이미지)(#200부터)를 먼저 배포함. 켜는 절차는 [bot-runtime의 차트 문서](https://github.com/ai-workkit/bot-runtime/blob/main/docs/design/tasks/rt-image.md#큰-이벤트-본문의-저장소)
 - 버킷에 기한과 버전 관리를 두지 않음. 디스패처가 Temporal의 히스토리를 보고 지우며, 기한을 두면 승인을 기다리는 실행의 본문이 먼저 사라지고 버전 관리를 켜면 지운 본문이 남음
 - 정책(`policyNames`)으로 적은 이유: SeaweedFS의 `actions` 형식으로 `List:<버킷>`을 주면 디스패처가 시작할 때 부르는 `HeadBucket`이 403(4.23에서 확인). `Read`를 더하면 통과하지만 본문을 읽을 수 있게 됨
 - Langfuse의 계정은 `Admin`이라 이 버킷에도 닿음. 객체는 bot-runtime의 페이로드 키로 암호화돼 있어 내용은 읽지 못하지만 지울 수는 있음
