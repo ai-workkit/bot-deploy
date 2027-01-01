@@ -7,12 +7,13 @@
 | 클러스터 | 역할 | 쓰는 곳 | 권한 |
 |---|---|---|---|
 | `runtime` | `bot_approval` | bot-approval 서비스 | `approval_proposals`, `approval_approvers`의 `SELECT`, `INSERT`. `approval_proposals`는 `rejected_by`, `rejected_role`, `rejected_at`, `claimed_at`, `finished_at`, `run_err`, `delivery_failed_at`, `decisions_done`, `decision_refusal`만 `UPDATE` |
-| `runtime` | `bot_gateway` | 관문(`cmd/gateway`) | 접속과 스키마 `USAGE`까지. 표와 함수의 권한은 bot-runtime의 마이그레이션이 줌(ai-workkit/bot-runtime#154). 아래 다섯도 같음 |
+| `runtime` | `bot_gateway` | 관문(`cmd/gateway`) | 접속과 스키마 `USAGE`까지. 표와 함수의 권한은 bot-runtime의 마이그레이션이 줌(ai-workkit/bot-runtime#154). 아래 여섯도 같음 |
 | `runtime` | `bot_dispatcher` | 디스패처(`cmd/dispatcher`) | |
 | `runtime` | `bot_worker` | 워커(`cmd/worker`) | |
 | `runtime` | `bot_publisher` | 게시기(`cmd/publisher`) | |
 | `runtime` | `bot_budget_api` | 예산 API(`cmd/budget-api`, ai-workkit/bot-runtime#41). 역할만 있고 서비스는 배포하지 않음 | |
 | `runtime` | `bot_external_worker` | 웹 페이지를 여는 전용 워커(화면 QA, ai-workkit/bot-runtime#40). 역할만 있고 서비스는 배포하지 않음 | 접속과 스키마 `USAGE`까지. bot-runtime이 줄 것은 `slot_renew`의 `EXECUTE` 하나이고 표 권한은 없음 |
+| `runtime` | `bot_ontology_collector` | inbox를 읽는 온톨로지 수집기(`collector`, ontology 저장소). 역할만 있고 서비스는 배포하지 않음 | 접속과 스키마 `USAGE`까지. bot-runtime이 줄 것은 `inbox`와 `inbox_cursor`의 `SELECT`, `inbox_cursor`의 `UPDATE (last_id)`([원본](https://github.com/ai-workkit/ontology/blob/main/docs/design/collector.md#설정)) |
 | `runtime` | `bot_runtime` | 옛 공용 역할. 새 서비스는 쓰지 않음([옮기기](#bot_runtime에서-옮기기)) | 접속과 스키마 `USAGE`까지 |
 | `ontology` | `ontology_api` | 온톨로지 API | 표 권한은 ontology 저장소의 마이그레이션이 가짐. 아래 다섯도 같음 |
 | `ontology` | `ontology_derive` | 파생 작업 | |
@@ -41,9 +42,12 @@
 | 게시기 | `bot_publisher` | `bot-publisher-db` | 4 | `outbox` |
 | 예산 API | `bot_budget_api` | `bot-budget-api-db` | 4 | 없음. 서비스를 더하는 PR이 정함 |
 | 전용 워커(화면 QA) | `bot_external_worker` | `bot-external-worker-db` | 4 | 위와 같음 |
+| 온톨로지 수집기(ontology 저장소) | `bot_ontology_collector` | `bot-ontology-collector-db` | 4 | 위와 같음 |
 
-- 접속 수 상한은 Postgres의 `CONNECTION LIMIT`. 서버 연결을 세며 여섯의 합 24는 runtime 쓰기 풀의 상한 24와 `max_connections` 100 안. 역할을 더 만들려면 풀의 상한도 올려야 함. 4는 추정한 시작값
+- 접속 수 상한은 Postgres의 `CONNECTION LIMIT`. 서버 연결을 세며 일곱의 합 28은 runtime 쓰기 풀의 상한 28과 `max_connections` 100 안. 역할을 더 만들려면 풀의 상한도 올려야 함. 4는 추정한 시작값
 - 전용 워커에 `bot_worker`를 주지 않는 이유: 웹 페이지를 여는 프로세스라 표를 읽거나 쓸 권한이 없어야 함. 자리(`slot`)를 얻고 반납하는 일은 `bot_worker`가 함
+- 온톨로지 수집기에 `bot_dispatcher`를 주지 않는 이유: 디스패처의 차단 목록, 수신 수, 큰 본문의 표까지 읽고 쓰게 됨. 수집기의 배포 매니페스트도 아직 없음
+- 수집기의 이름이 `ontology_`로 시작하지 않는 이유: `ontology_` 역할은 `ontology-pg`에 있음. 풀은 두 클러스터의 역할을 이름 하나로 가려 이름이 겹치면 안 됨
 - 서비스는 풀로만 접속함. 풀에서 역할 하나가 쓰는 서버 연결은 파드를 모두 합쳐 4개까지라 넘는 요청은 오류 없이 기다림([풀 크기](postgres.md#풀-크기))
 - 네트워크 정책은 표의 네 구성요소에서 `runtime-pooler-rw`로 가는 길만 엶. 어느 역할로 접속하는지는 비밀번호가 가름
 - 여섯 프로세스의 배포 매니페스트는 아직 없음. 서비스를 더하는 PR이 위의 역할, 비밀값, 파드 라벨을 씀. 디스패처의 라벨은 `app.kubernetes.io/name: dispatcher`와 `app.kubernetes.io/instance: <릴리스>`, 관문과 워커, 게시기는 [egress의 라벨](egress.md#봇-서비스를-더하는-pr이-할-일)
@@ -84,7 +88,7 @@
 
 `bot_budget_api`처럼 뒤에 더한 역할도 순서는 같음. `ontology_export`와 `ontology_backup`은 `ontology-pg`와 ontology의 마이그레이션으로 읽음. 다른 역할의 접속, 비밀번호, 권한은 바뀌지 않음
 
-1. C는 새 비밀값 이름(`BOT_BUDGET_API_DB_PASSWORD`, `BOT_EXTERNAL_WORKER_DB_PASSWORD`)을 `.env`에 더해 [비밀값](secrets.md)을 다시 만듦. 없으면 `local/secrets.sh`가 이름을 알리고 멈춤. A는 CNPG가 Secret `bot-budget-api-db`, `bot-external-worker-db`를 만듦. B는 운영 팀이 [같은 SQL](#역할을-만드는-곳)을 새 변수까지 넣어 다시 실행
+1. C는 새 비밀값 이름(`BOT_BUDGET_API_DB_PASSWORD`, `BOT_EXTERNAL_WORKER_DB_PASSWORD`, `BOT_ONTOLOGY_COLLECTOR_DB_PASSWORD`)을 `.env`에 더해 [비밀값](secrets.md)을 다시 만듦. 없으면 `local/secrets.sh`가 이름을 알리고 멈춤. A는 CNPG가 Secret `bot-budget-api-db`, `bot-external-worker-db`, `bot-ontology-collector-db`를 만듦. B는 운영 팀이 [같은 SQL](#역할을-만드는-곳)을 새 변수까지 넣어 다시 실행
 2. 역할이 든 차트나 Compose를 배포. C는 `runtime-pg`와 `pgbouncer`가 다시 생성돼 그동안 접속이 끊김
 3. 접속과 스키마 권한이 든 `migrate` 이미지로 올림. 역할보다 먼저 올리면 마이그레이션이 실패함
 4. 표 권한을 주는 bot-runtime 마이그레이션이 든 이미지를 배포
@@ -108,7 +112,7 @@ B에서 실행하는 예
 ```sh
 PASSWORD_runtime=... PASSWORD_bot_approval=... PASSWORD_bot_runtime=... \
   PASSWORD_bot_gateway=... PASSWORD_bot_dispatcher=... PASSWORD_bot_worker=... PASSWORD_bot_publisher=... \
-  PASSWORD_bot_budget_api=... PASSWORD_bot_external_worker=... \
+  PASSWORD_bot_budget_api=... PASSWORD_bot_external_worker=... PASSWORD_bot_ontology_collector=... \
   psql -X -d postgres -f sql/roles/create/runtime.sql
 ```
 

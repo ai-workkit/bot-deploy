@@ -19,4 +19,4 @@ CREATE TABLE approval_approvers (
     PRIMARY KEY (proposal_id, approver)
 );
 -- 실수로 넓게 준 권한. sql/roles가 거둬야 함
-GRANT ALL ON approval_proposals, approval_approvers TO bot_approval, bot_runtime, bot_gateway, bot_dispatcher, bot_worker, bot_publisher, bot_budget_api, bot_external_worker;
+GRANT ALL ON approval_proposals, approval_approvers TO bot_approval, bot_runtime, bot_gateway, bot_dispatcher, bot_worker, bot_publisher, bot_budget_api, bot_external_worker, bot_ontology_collector;

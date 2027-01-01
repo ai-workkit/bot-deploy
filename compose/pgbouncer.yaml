@@ -1,7 +1,7 @@
 # 봇 서비스가 거치는 연결 풀. 결정과 값의 이유: docs/design/postgres.md 「연결 풀」
 services:
   pgbouncer:
-    labels: {bot-platform.config: "fd8e74fc90d9"}
+    labels: {bot-platform.config: "244b87c66c59"}
     image: ghcr.io/cloudnative-pg/pgbouncer:1.26.2-202612211230-trixie@sha256:8de393efefa500815547af9008474a8af5ae7b1d50ef2197a027443c345d7b28
     user: root
     entrypoint:
@@ -34,6 +34,7 @@ services:
       - {source: bot-publisher-db-password, target: role-bot_publisher}
       - {source: bot-budget-api-db-password, target: role-bot_budget_api}
       - {source: bot-external-worker-db-password, target: role-bot_external_worker}
+      - {source: bot-ontology-collector-db-password, target: role-bot_ontology_collector}
       - {source: ontology-analyst-db-password, target: role-ontology_analyst}
       - {source: ontology-api-db-password, target: role-ontology_api}
       - {source: ontology-derive-db-password, target: role-ontology_derive}
@@ -64,7 +65,7 @@ configs:
     content: |
       [databases]
       ; 쿠버네티스의 풀 하나가 한 줄. max_db_connections는 풀의 서버 연결 상한, pool_size는 역할 하나가 쓸 수 있는 몫. runtime은 역할의 CONNECTION LIMIT과 같음
-      runtime = host=runtime-pg-rw max_db_connections=24 pool_size=4
+      runtime = host=runtime-pg-rw max_db_connections=28 pool_size=4
       ontology = host=ontology-pg-rw max_db_connections=10 pool_size=5
       ; 읽기 풀. 이 서버에는 읽을 대기가 없어 주 서버를 보고, 대기처럼 쓰기를 거부함
       ontology_ro = host=ontology-pg-rw dbname=ontology max_db_connections=20 pool_size=10 connect_query='SET default_transaction_read_only = on'

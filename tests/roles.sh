@@ -101,8 +101,8 @@ role_secrets() {
 # bot-runtime의 프로세스 <-> 역할 <-> 네트워크 구성요소. 게시기의 구성요소 이름은 egress 그룹 outbox
 runtime_processes=(gateway:bot_gateway:gateway dispatcher:bot_dispatcher:dispatcher worker:bot_worker:worker
   publisher:bot_publisher:outbox)
-# bot-runtime의 로그인 역할 전부. 예산 API(bot_budget_api)와 전용 워커(bot_external_worker)는 아직 배포하지 않아 네트워크 구성요소가 없음
-runtime_roles=(bot_gateway bot_dispatcher bot_worker bot_publisher bot_budget_api bot_external_worker)
+# 접속 수 상한을 둔 로그인 역할 전부. 예산 API(bot_budget_api), 전용 워커(bot_external_worker), 온톨로지 수집기(bot_ontology_collector)는 아직 배포하지 않아 네트워크 구성요소가 없음
+runtime_roles=(bot_gateway bot_dispatcher bot_worker bot_publisher bot_budget_api bot_external_worker bot_ontology_collector)
 
 runtime_processes_have_their_own_roles() {
   local entry role component pooler='{"cnpg.io/poolerName":"runtime-pooler-rw"}' secrets=()
@@ -347,6 +347,7 @@ other_service_cannot_write() {
 other_database_is_closed() {
   # pg_hba.conf가 먼저 막으므로 CONNECT 권한은 따로 봄
   refuses 'no pg_hba.conf entry' connect bot_approval "host=ontology-pg-rw dbname=ontology sslmode=verify-full sslrootcert=$ca" -c 'SELECT 1' &&
+    refuses 'no pg_hba.conf entry' connect bot_ontology_collector "host=ontology-pg-rw dbname=ontology sslmode=verify-full sslrootcert=$ca" -c 'SELECT 1' &&
     refuses 'no pg_hba.conf entry' connect bot_approval "host=runtime-pg-rw dbname=postgres sslmode=verify-full sslrootcert=$ca" -c 'SELECT 1' &&
     public_is_revoked runtime && public_is_revoked ontology
 }
@@ -500,8 +501,8 @@ gateway_sessions() { admin runtime -c "SELECT count(*) FROM pg_stat_activity WHE
 gateway_sessions_are() { [ "$(gateway_sessions)" = "$1" ]; }
 runtime_roles_are_capped() {
   local pids=() pid i rc=0
-  is '4|4|4|4|4|4' "$(admin runtime -c "SELECT string_agg(rolconnlimit::text, '|') FROM pg_roles
-    WHERE rolname IN ('bot_gateway', 'bot_dispatcher', 'bot_worker', 'bot_publisher', 'bot_budget_api', 'bot_external_worker')")" || return 1
+  is '4|4|4|4|4|4|4' "$(admin runtime -c "SELECT string_agg(rolconnlimit::text, '|') FROM pg_roles
+    WHERE rolname IN ('bot_gateway', 'bot_dispatcher', 'bot_worker', 'bot_publisher', 'bot_budget_api', 'bot_external_worker', 'bot_ontology_collector')")" || return 1
   # 풀을 거치면 상한보다 많이 보내도 오류 없이 기다림
   for i in 1 2 3 4 5 6 7 8; do
     connect bot_gateway "$pooled dbname=runtime sslmode=verify-full" -c 'SELECT pg_sleep(2)' >"$tmp/capped.$i" 2>&1 &
