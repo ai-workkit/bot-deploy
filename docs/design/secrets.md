@@ -19,7 +19,7 @@
 - 저장소 루트의 `.env`(`--env`로 바꿈). 권한이 0600이 아니면 거부
 - 한 줄에 `이름=값`. 값은 `=` 뒤의 글자 그대로이고 셸로 실행하지 않음. 따옴표로 시작하는 값, 앞뒤 공백, CR, 같은 이름 두 번은 거부
 - `#`로 시작하는 줄과 빈 줄은 무시
-- 서비스 역할 비밀번호(`*_DB_PASSWORD` 중 `BOT_*`, `ONTOLOGY_{ANALYST,API,DERIVE,SYNC,EXPORT,BACKUP}_*`)와 `OPENSEARCH_ADMIN_PASSWORD`는 `"`, `\`가 있으면 거부. PgBouncer의 `userlist.txt`와 OpenSearch 헬스체크의 curl 설정이 큰따옴표 안에 값을 그대로 넣음. 다른 값은 그대로 받음
+- 서비스 역할 비밀번호(`*_DB_PASSWORD` 중 `BOT_*`, `ONTOLOGY_{ANALYST,API,DERIVE,SYNC,EXPORT,BACKUP}_*`)와 `OPENSEARCH_*_PASSWORD`는 `"`, `\`가 있으면 거부. PgBouncer의 `userlist.txt`, OpenSearch 헬스체크의 curl 설정, 계정을 만드는 JSON이 큰따옴표 안에 값을 그대로 넣음. 다른 값은 그대로 받음
 - 개인 맥에서 `.env`가 없으면 `local/up.sh`와 `local/kind-up.sh`가 `local/random-env.sh`의 무작위 값으로 만듦. 이전 데이터 볼륨이나 클러스터가 남아 있으면 만들지 않고 멈춤
 - 아래 이름이 하나라도 없거나 비면 이름을 모두 알리고 아무것도 만들지 않음
 
@@ -62,6 +62,8 @@
 | `ACTION_LOG_S3_VERIFY_ACCESS_KEY`, `ACTION_LOG_S3_VERIFY_SECRET_KEY` | `action-log-s3-verify` / `access-key`, `secret-key` | 덤프를 검사하는 계정. 위와 같음 |
 | `ACTION_LOG_S3_BACKUP_ACCESS_KEY`, `ACTION_LOG_S3_BACKUP_SECRET_KEY` | `action-log-s3-backup` / `access-key`, `secret-key` | 액션 본문을 백업하는 계정. 위와 같음 |
 | `OPENSEARCH_ADMIN_PASSWORD` | `opensearch-admin` / `password` | OpenSearch의 비밀번호 강도 검사를 통과해야 함 |
+| `OPENSEARCH_ONTOLOGY_INDEXER_PASSWORD` | `opensearch-ontology-indexer` / `password` | 온톨로지 색인기의 [계정](opensearch.md#계정). 위와 같은 검사를 거침 |
+| `OPENSEARCH_ONTOLOGY_API_PASSWORD` | `opensearch-ontology-api` / `password` | 온톨로지 API의 계정. 위와 같음 |
 | `LANGFUSE_OIDC_CLIENT_ID`, `LANGFUSE_OIDC_CLIENT_SECRET` | `langfuse-oidc` / `client-id`, `client-secret` | IdP에 등록한 Langfuse 클라이언트 |
 | `TEMPORAL_WEB_OIDC_CLIENT_ID`, `TEMPORAL_WEB_OIDC_CLIENT_SECRET` | `temporal-web-oidc` / `client-id`, `client-secret` | #32가 읽을 예정 |
 | `TEMPORAL_CODEC_KEYRING` | `temporal-codec-keyring` / `keyring.json` | Temporal 페이로드를 암호화하는 키 파일. [만들기와 교체](#페이로드-키). 잃으면 진행 중인 실행을 이어 가지 못하므로 서버 밖에도 둠 |

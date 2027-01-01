@@ -35,6 +35,7 @@ components:
   clickhouse: {app: {{ $instance }}-langfuse-clickhouse, clickhouse.com/role: clickhouse-server}
   clickhouse-keeper: {app: {{ $instance }}-langfuse-keeper, clickhouse.com/role: clickhouse-keeper}
   pg-audit: {app.kubernetes.io/name: pg-audit, app.kubernetes.io/instance: {{ $instance }}}
+  opensearch-accounts: {app.kubernetes.io/name: opensearch-accounts, app.kubernetes.io/instance: {{ $instance }}}
   opensearch: {app.kubernetes.io/name: opensearch, app.kubernetes.io/instance: {{ $instance }}}
   migrate: {app.kubernetes.io/name: migrate, app.kubernetes.io/instance: {{ $instance }}}
   # 외부 호스트가 없어 egress 그룹이 아닌 봇 서비스. 관문·워커·게시기는 아래 gateway, worker, outbox
@@ -83,6 +84,7 @@ paths:
   - {from: clickhouse-operator, to: clickhouse-keeper, ports: [2181, 9123]}
   - {from: opensearch, to: opensearch, ports: [9200, 9300]}
   - {from: pg-audit, to: opensearch, ports: [9200]}
+  - {from: opensearch-accounts, to: opensearch, ports: [9200]}
   - {from: migrate, to: runtime-pg, ports: [5432]}
   - {from: migrate, to: ontology-pg, ports: [5432]}
   # bot-runtime의 관문, 디스패처, 워커, 게시기는 풀로만 DB에 닿음

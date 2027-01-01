@@ -37,11 +37,11 @@ PATH=$tmp/bin:$PATH
 
 # 값에 셸과 JSON의 특수문자를 섞어 글자 그대로 옮기는지 봄
 vars=$(yq -r '.secrets[].keys[] | .env // ""' secrets.schema.yaml | grep .)
-# Compose가 큰따옴표 안에 넣는 "<Secret>/<키>". PgBouncer의 역할 비밀번호와 OpenSearch 헬스체크
+# Compose가 큰따옴표 안에 넣는 "<Secret>/<키>". PgBouncer의 역할 비밀번호, OpenSearch 헬스체크와 계정
 quoted_refs() {
   local source
   for source in $(yq -r '.services.pgbouncer.secrets[] | select((.target // "") | test("^role-")) | .source' \
-    compose/pgbouncer.yaml) opensearch-admin-password; do
+    compose/pgbouncer.yaml) $(yq -r '.services.opensearch-accounts.secrets[].source' compose/data.yaml); do
     S=$source yq -N -r '.secrets[strenv(S)].file // ""' compose/*.yaml | grep . | sort -u |
       sed 's|^${BOT_SECRETS_DIR:?}/||'
   done
@@ -584,7 +584,7 @@ malformed_env_is_rejected() {
 # 큰따옴표 안에 들어가는 비밀번호는 큰따옴표와 역슬래시를 거부하고 값을 출력하지 않음
 quote_and_backslash_are_rejected() {
   local var value ref
-  [ "$(wc -w <<<"$quoted_vars")" -eq 15 ] || { echo "대상이 15개가 아님: $quoted_vars"; return 1; }
+  [ "$(wc -w <<<"$quoted_vars")" -eq 17 ] || { echo "대상이 17개가 아님: $quoted_vars"; return 1; }
   for var in $quoted_vars; do
     for value in 'leak"me' 'leak\me'; do
       rm -rf "$tmp/out" "$tmp/apply.args"

@@ -191,11 +191,11 @@ env_value() {
   lookup "$(awk -F'|' -v s="$1" -v k="$2" '$1 == s && $2 == k { print $3 }' <<<"$entries")"
 }
 
-# PgBouncer의 userlist.txt와 OpenSearch 헬스체크의 curl 설정이 큰따옴표 안에 그대로 넣는 비밀번호
+# PgBouncer의 userlist.txt, OpenSearch 헬스체크의 curl 설정, 계정을 만드는 JSON이 큰따옴표 안에 그대로 넣는 비밀번호
 # *-db는 PgBouncer를 거치는 서비스 역할(docs/design/roles.md)
 goes_into_quotes() {
   case $1 in
-    *-db | opensearch-admin) return 0 ;;
+    *-db | opensearch-*) return 0 ;;
     *) return 1 ;;
   esac
 }

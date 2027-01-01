@@ -533,6 +533,7 @@ tests/pg-monitor.sh live     # full_postgres_is_still_monitored. 예약 몫이�
 - OpenSearch가 멈추면 읽기를 멈추고 기다렸다가 이어서 보냄. 읽은 위치는 노드의 `/var/lib/<네임스페이스>/pg-audit`에 저장. 다시 보낼 때 같은 기록이 두 번 들어갈 수 있음
 - 유실되는 경우: 전송이 밀린 동안 노드가 사라지거나, 파드가 지워지거나, kubelet이 로그 파일을 압축·삭제할 때(기본 10MiB 다섯 개)
 - `/var/log/pods`를 `hostPath`로 붙이고 root로 읽으므로 Pod Security `restricted`나 `baseline`을 강제하는 네임스페이스에서는 뜨지 않음. 권한은 모두 버리고 루트 파일 시스템은 읽기 전용
+- 같은 OpenSearch를 온톨로지의 검색 색인도 씀. 그 계정 둘은 감사 색인에 닿지 못함([OpenSearch](opensearch.md))
 - OpenSearch의 `admin`으로 씀. 이 비밀번호를 아는 사람은 감사 기록을 지울 수 있음. 쓰기만 하는 계정과 지울 수 없는 사본은 아직 없음
 - 대기 데이터센터에는 OpenSearch가 없어 `pg-audit`도 없음. 승격해 `workloads`를 켜면 노드에 남은 로그부터 보냄. OpenSearch는 데이터센터 사이에 복제하지 않으므로 데이터센터를 잃으면 그곳의 감사 기록도 잃음
 

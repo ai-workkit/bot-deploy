@@ -102,6 +102,8 @@ single:
   - {helm: Job/bot-platform-temporal-namespace/done, image: admin-tools, why: 네임스페이스 초기화 컨테이너 뒤에 끝나는 빈 컨테이너}
   - {helm: StatefulSet/opensearch-cluster-master/fsgroup-volume, image: busybox, why: 볼륨 소유자를 바꾸는 초기화 컨테이너}
   - {helm: StatefulSet/opensearch-cluster-master/configfile, image: opensearch, why: 설정 파일을 만드는 초기화 컨테이너}
+  - {compose: opensearch-accounts, image: opensearch, why: 온톨로지의 계정과 역할을 적는 일회성 컨테이너}
+  - {helm: Job/opensearch-accounts/accounts, image: opensearch, why: 온톨로지의 계정과 역할을 적는 설치 훅}
   - {compose: pg-audit-index, image: opensearch, why: 보관 정책을 등록하는 일회성 컨테이너. 쿠버네티스는 초기화 컨테이너}
   - {helm: DaemonSet/pg-audit/index, image: opensearch, why: 보관 정책을 등록하는 초기화 컨테이너}
   - {helm: Deployment/bot-platform-redis/bot-platform-redis-init, image: valkey, why: 설정 파일을 만드는 초기화 컨테이너}

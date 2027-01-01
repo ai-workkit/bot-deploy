@@ -903,8 +903,8 @@ opensearch:
   # 다이제스트가 붙은 태그는 semver 해석에 실패하므로 버전을 따로 지정
   majorVersion: "3"
   image:
-    repository: docker.io/opensearchproject/opensearch
-    tag: "3.10.1@sha256:e4376b22e50c281676aba06a35eefcb28c6481d956ac751c71f2a4551eb4a108"
+    repository: ghcr.io/ai-workkit/opensearch
+    tag: "3.10.1-410b4b647fad@sha256:75fdaa948d1011df5a7767a53917ad03be3194437612ad6a2ab4918857b83804"
   persistence:
     # 기본값이 busybox:latest
     image: docker.io/library/busybox

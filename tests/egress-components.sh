@@ -49,9 +49,9 @@ helm install cert-manager oci://quay.io/jetstack/charts/cert-manager --version "
   -n cert-manager --create-namespace -f charts/cert-manager-values.yaml --wait >/dev/null || die "cert-manager"
 kubectl apply -f compose/tls/clusterissuer-local.yaml >/dev/null || die "발급자"
 # 패키지가 비공개면 노드에는 받을 권한이 없음. 호스트의 로그인으로 받아 넣음
-yq '{"images": [.images[] | select(.name == "server")], "prerequisites": []}' versions.yaml >"$tmp/images.yaml" ||
+yq '{"images": [.images[] | select(.repository | test("^ghcr.io/ai-workkit/"))], "prerequisites": []}' versions.yaml >"$tmp/images.yaml" ||
   die "versions.yaml"
-local/preload.sh --kind "$cluster" "$tmp/images.yaml" >/dev/null || die "Temporal 서버 이미지"
+local/preload.sh --kind "$cluster" "$tmp/images.yaml" >/dev/null || die "우리가 발행한 이미지"
 
 helm install bot-platform "$chart" -n "$ns" --create-namespace -f values-local.yaml --set tags.data=false \
   --wait --timeout 5m >/dev/null || die "1단계: 운영자, 정책, 프록시"
