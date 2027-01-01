@@ -4,6 +4,64 @@ ai-workkit 봇 플랫폼을 사내 쿠버네티스(Helm), 쿠버네티스 없는
 
 결정 문서: [Postgres 자체 운영](docs/decisions/0004-postgres-자체-운영.md), [Temporal 자체 운영](docs/decisions/0005-temporal-자체-운영.md), [세 배포 대상](docs/decisions/0006-사내-로컬-동일-배포.md). 상세는 [Postgres 구성](docs/design/postgres.md), [Temporal 구성](docs/design/temporal.md), [인프라 산정](docs/design/infra-sizing.md), [관측 구성](docs/design/obs.md), [OpenSearch](docs/design/opensearch.md). 공용 PG 운영 팀에 보내는 [요구 조건 회신 양식](docs/design/postgres-shared-request.md)(미회신).
 
+## 구조와 기술
+
+Helm과 Compose는 같은 구성요소를 모두 띄운다. 그림에는 두 길에서 들어가는 선을 하나씩만 그렸다.
+
+<!-- archdeck:figure -->
+<a href="README-diagrams/bot-deploy-tech.svg#gh-light-mode-only"><img alt="bot-deploy의 구조와 기술" src="README-diagrams/bot-deploy-tech.svg"></a><a href="README-diagrams/bot-deploy-tech.dark.svg#gh-dark-mode-only" style="display:none"><img alt="bot-deploy의 구조와 기술" src="README-diagrams/bot-deploy-tech.dark.svg"></a>
+
+<details><summary>dg</summary>
+
+```dg
+fig bot-deploy-tech "bot-deploy의 구조와 기술" box=row
+zone platform "두 길이 함께 띄우는 구성요소" kind=ours : edge bots temporal pg obs langfuse audit
+node versions "버전 고정 표" "YAML, 이미지 다이제스트" icon=contract
+node helm "쿠버네티스 배포" "Helm, Argo CD" icon=deploy
+node compose "서버와 개인 맥 배포" "Docker Compose" icon=deploy
+node edge "인바운드 프록시" "Envoy" icon=gateway
+node bots "봇 서비스" "bot-runtime 등" icon=server st=plan
+node temporal "작업 실행" "Temporal" icon=pipeline
+node pg "Postgres 넷" "PostgreSQL, PgBouncer" icon=storage
+node obs "수집과 경보" "OTel Collector, Prometheus" icon=metrics
+node langfuse "실행 기록 화면" "Langfuse, ClickHouse" icon=screen
+node audit "감사 로그" "OpenSearch" icon=storage
+node backup "원격 백업" "S3 호환 저장소" icon=storage
+versions -> helm "YAML" k=rule
+versions -> compose "YAML" k=rule
+helm -> temporal "차트" k=sync
+compose -> temporal "컨테이너" k=sync
+edge -> bots "HTTP" k=ctrl
+bots -> temporal "gRPC" k=ctrl
+bots -> obs "OTLP" k=ctrl
+temporal -> pg "SQL"
+langfuse -> pg "SQL"
+obs -> langfuse "OTLP"
+pg -> audit "로그"
+pg -> backup "WAL, 백업"
+legend line sync "배포"
+legend line rule "읽기"
+legend line data "자료"
+legend line ctrl "운영 전"
+legend st plan "계획"
+```
+
+</details>
+<!-- /archdeck:figure -->
+
+| 무엇 | 기술 | 쓰는 곳 |
+|---|---|---|
+| 배포 | Helm, Argo CD(적용 전) / Docker Compose | `charts/`, `argocd/` / `compose/`, `env/` |
+| Postgres 운영 | Helm은 CloudNativePG와 Barman Cloud 플러그인, Compose는 pgBackRest. 연결 풀은 둘 다 PgBouncer | `charts/bot-platform/templates/postgres/`, `compose/postgres.yaml` |
+| 작업 실행 | Temporal. 서버는 권한 검사를 더해 Go로 빌드 | `temporal-server/`, `compose/data.yaml` |
+| 실행 기록 | OpenTelemetry Collector, Langfuse, ClickHouse, Valkey, SeaweedFS | `compose/obs.yaml`, `charts/bot-platform/templates/obs/` |
+| 지표와 경보 | Prometheus, Alertmanager | `alerts/`, `compose/pg-exporter.yaml`, `charts/bot-platform/templates/pg-monitor/` |
+| 감사 로그 | pgAudit, OpenTelemetry Collector, OpenSearch | `charts/bot-platform/templates/pg-security/`, `compose/data.yaml` |
+| 인바운드와 아웃바운드 프록시 | Envoy. 쿠버네티스는 Ingress와 NetworkPolicy를 더함 | `charts/bot-platform/templates/ingress/`, `charts/bot-platform/templates/network/`, `compose/proxy.yaml`, `compose/egress.yaml` |
+| 인증서 | cert-manager(Helm), OpenSSL(Compose) | `charts/bot-platform/templates/tls/`, `compose/tls/` |
+| 도구와 검사 | Go, pgx, Bash, Python | `tools/`, `tests/` |
+| CI | GitHub Actions, kind | `.github/workflows/`, `ci/` |
+
 ## 폴더
 
 | 경로 | 내용 | 상태 |
