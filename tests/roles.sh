@@ -295,18 +295,21 @@ grants_run_before_first_migration() {
   is t "$(admin ontology -c "SELECT to_regclass('bot_migrate.history') IS NULL")" &&
     { echo 'SET ROLE ontology;' && cat sql/roles/ontology.sql; } | admin ontology -f -
 }
-# 결정 열이 없는 옛 bot-approval 이미지를 새 권한 SQL로 배포. 앞 파일은 적용된 채로 남고 권한은 바뀌지 않음
-missing_decision_column_fails_migrate() {
+# 열이 없는 옛 bot-approval 이미지를 새 권한 SQL로 배포. 앞 파일은 적용된 채로 남고 권한은 바뀌지 않음
+# old_approval_is_refused <없는 열> <이미지의 마지막 파일 번호>
+old_approval_is_refused() {
   local grants before
   grants="SELECT string_agg(relname || relacl::text, ' ' ORDER BY relname) FROM pg_class WHERE relname LIKE 'approval%s'"
-  mkdir -p "$tmp/old-approval" && cp tests/fixtures/roles/runtime/0001_approval.sql "$tmp/old-approval" &&
-    refuses '역할 권한: ERROR: column "rejected_role" of relation "approval_proposals" does not exist (SQLSTATE 42703)' \
+  mkdir -p "$tmp/old-approval" && cp tests/fixtures/roles/runtime/000[1-"$2"]_*.sql "$tmp/old-approval" &&
+    refuses "역할 권한: ERROR: column \"$1\" of relation \"approval_proposals\" does not exist (SQLSTATE 42703)" \
       migrate runtime bot-approval runtime-pg-rw verify-full "$tmp/old-approval" &&
-    is 1 "$(admin runtime -c 'SELECT max(version) FROM bot_migrate.history')" || return 1
+    is "$2" "$(admin runtime -c 'SELECT max(version) FROM bot_migrate.history')" || return 1
   before=$(admin runtime -c "$grants") && [ -n "$before" ] &&
     refuses 'SQLSTATE 42703' migrate runtime bot-approval runtime-pg-rw verify-full "$tmp/old-approval" &&
     is "$before" "$(admin runtime -c "$grants")"
 }
+missing_decision_column_fails_migrate() { old_approval_is_refused rejected_role 1; }
+missing_reject_reason_column_fails_migrate() { old_approval_is_refused rejected_reason 2; }
 migrations_apply_grants() {
   migrate runtime bot-approval runtime-pg-rw verify-full && migrate ontology ontology ontology-pg-rw verify-full &&
     # 적용할 파일이 없는 배포도 권한을 다시 맞춤
@@ -319,7 +322,8 @@ proposal="INSERT INTO approval_proposals (id, expires_at, required, card_sha256,
 bot_approval_works() {
   as bot_approval "$proposal ('p1', 1, 1, 'a', 'b')" "INSERT INTO approval_approvers VALUES ('p1', 'alice')" \
     "UPDATE approval_proposals SET rejected_by = 'x', rejected_at = now(), claimed_at = now(), finished_at = now(), run_err = 'e'" \
-    "UPDATE approval_proposals SET rejected_role = 'owner', delivery_failed_at = 1, decisions_done = 1, decision_refusal = 'r'" &&
+    "UPDATE approval_proposals SET rejected_role = 'owner', delivery_failed_at = 1, decisions_done = 1, decision_refusal = 'r'" \
+    "UPDATE approval_proposals SET rejected_reason = 'other'" &&
     is '1|1' "$(as bot_approval 'SELECT (SELECT count(*) FROM approval_proposals), (SELECT count(*) FROM approval_approvers)')"
 }
 bot_approval_cannot_delete_or_ddl() {
@@ -337,7 +341,8 @@ bot_approval_cannot_delete_or_ddl() {
 other_service_cannot_write() {
   local sql
   local role
-  for sql in "$proposal ('p2', 1, 1, 'a', 'b')" 'UPDATE approval_proposals SET run_err = NULL' 'DELETE FROM approval_proposals' \
+  for sql in "$proposal ('p2', 1, 1, 'a', 'b')" 'UPDATE approval_proposals SET run_err = NULL' \
+    "UPDATE approval_proposals SET rejected_reason = ''" 'DELETE FROM approval_proposals' \
     'TRUNCATE approval_proposals' "INSERT INTO approval_approvers VALUES ('p1', 'mallory')" 'SELECT * FROM approval_proposals'; do
     for role in bot_runtime "${runtime_roles[@]}"; do
       denied "$role" "$sql" || return 1
@@ -635,7 +640,7 @@ printf '%s\n' "BOT_SECRETS_DIR=$tmp/secrets" PG_INIT=allow POSTGRES_BACKUP_ENDPO
 run roles_match_everywhere runtime_processes_have_their_own_roles runtime_role_connections_fit database_roles_are_unprivileged chart_rejects_role_attributes migrate_job_verifies_server \
   pgbouncer_verifies_servers emergency_rejects_bad_requests superuser_psql_forms_are_found superuser_commands_pin_search_path \
   compose_starts migrate_rejects_unverified_server grants_run_before_first_migration \
-  missing_decision_column_fails_migrate migrations_apply_grants \
+  missing_decision_column_fails_migrate missing_reject_reason_column_fails_migrate migrations_apply_grants \
   missing_action_table_fails_migrate bot_approval_works \
   bot_approval_cannot_delete_or_ddl other_service_cannot_write other_database_is_closed action_log_roles_only_connect sync_writes_only_its_columns \
   action_journal_is_append_only action_journal_functions_still_work action_journal_writes_are_audited \
