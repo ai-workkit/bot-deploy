@@ -41,15 +41,17 @@
 
 ### CI의 간헐 실패
 
-2026-12-25부터 12-29까지 kind 시나리오가 실패한 CI 로그를 읽어 나눔. 12-31의 실행 하나를 더함. 시나리오를 만들던 브랜치의 실행은 뺌.
+2026-12-25부터 12-29까지 kind 시나리오가 실패한 CI 로그를 읽어 나눔. 12-31과 2027-01-01의 실행 넷을 더함. 2027-01-01 08:27부터 01-02 15:52까지(UTC)는 `temporal` job이 14번 이어서 통과함. 시나리오를 만들던 브랜치의 실행은 뺌.
 
 | 실패 | 실행 | 로그로 확인한 것 | 원인 |
 |---|---|---|---|
 | 기동 직후의 명령이 바로 거부됨 | [52008412269](https://github.com/ai-workkit/bot-deploy/actions/runs/52008412269) | `Frontend is not healthy yet`. 0.25초 뒤에 그 파드가 `Frontend is now healthy`를 남김 | 확인함. 아래 「준비 검사」 |
 | 기동 직후의 명령이 5초 안에 답을 받지 못함 | [51730398718](https://github.com/ai-workkit/bot-deploy/actions/runs/51730398718) [51752024545](https://github.com/ai-workkit/bot-deploy/actions/runs/51752024545) [51942356945](https://github.com/ai-workkit/bot-deploy/actions/runs/51942356945) [51995445801](https://github.com/ai-workkit/bot-deploy/actions/runs/51995445801) [52009396900](https://github.com/ai-workkit/bot-deploy/actions/runs/52009396900) [52072476369](https://github.com/ai-workkit/bot-deploy/actions/runs/52072476369) [52234888149](https://github.com/ai-workkit/bot-deploy/actions/runs/52234888149) [52502767968](https://github.com/ai-workkit/bot-deploy/actions/runs/52502767968) [52902269411](https://github.com/ai-workkit/bot-deploy/actions/runs/52902269411) | TCP와 TLS는 됨. 준비 시각이 남은 파드는 모두 실패보다 7~28초 앞섬(명령은 실패 5초 전에 시작함) | 준비 상태와 무관함. 명령이 러너의 바깥 DNS를 기다림. 같은 문구와 시간을 재현함. 아래 「이름 풀이」 |
 | 대기 노드를 비울 때 워크플로 넷 가운데 하나만 길게 멈춤 | [51789055115](https://github.com/ai-workkit/bot-deploy/actions/runs/51789055115) 65.2초, [51941758164](https://github.com/ai-workkit/bot-deploy/actions/runs/51941758164) 59.0초(통과) | 나머지 셋은 3.4초 이하 | 모름. matching의 long poll 기본값 1분과 길이가 비슷하나 확인하지 못함 |
-| 주 노드를 되돌린 뒤 Postgres가 420초 안에 준비되지 않음 | [51941758164](https://github.com/ai-workkit/bot-deploy/actions/runs/51941758164) | 옛 주 서버 `temporal-pg-1`이 돌아와 떠 있으나 7분 동안 준비되지 않음. Postgres 로그는 남지 않음 | 모름. 대기가 갈라지는 `cnpg-failover`의 실패(#163)와 같은지 다음 기록으로 확인 |
-| 주 노드를 비우는 동안 새 워크플로 하나의 완료를 받지 못함 | [52161265001](https://github.com/ai-workkit/bot-deploy/actions/runs/52161265001) | `context deadline exceeded` 1건. 시작 요청의 실패는 다시 보내므로 결과를 기다리던 호출의 실패임 | 모름 |
+| 주 노드를 되돌린 뒤 Postgres가 420초 안에 준비되지 않음 | [51941758164](https://github.com/ai-workkit/bot-deploy/actions/runs/51941758164) | 옛 주 서버 `temporal-pg-1`이 돌아와 떠 있으나 7분 동안 준비되지 않음. Postgres 로그는 남지 않음 | 모름. 아래 줄과 모양이 같으나 기록이 없음 |
+| 위와 같음 | [53112553984](https://github.com/ai-workkit/bot-deploy/actions/runs/53112553984) | `temporal-pg-1`이 대기로 돌아온 뒤 `ReplicaDiverged`로 격리됨 | 확인함. [장애 조치 뒤 격리되는 대기](postgres.md#장애-조치-뒤-격리되는-대기)(#163)와 같은 일 |
+| 주 노드를 비우는 동안 새 워크플로 둘의 완료를 받지 못함 | [53037849275](https://github.com/ai-workkit/bot-deploy/actions/runs/53037849275) | `dial tcp …:5432: i/o timeout` 2건. 결과를 기다리던 호출의 실패임 | 확인함. 같은 문구를 재현함. 아래 「결과 기다리기」 |
+| 주 노드를 비우는 동안 새 워크플로 하나의 완료를 받지 못함 | [52161265001](https://github.com/ai-workkit/bot-deploy/actions/runs/52161265001) [53089641981](https://github.com/ai-workkit/bot-deploy/actions/runs/53089641981) | `context deadline exceeded` 1건씩. 시작 요청의 실패는 다시 보내므로 결과를 기다리던 호출의 실패임 | SDK가 포기한 까닭은 같음(아래 「결과 기다리기」). 어느 구간이 기한을 넘겼는지는 모름 |
 | 주 노드를 비우는 동안 새 워크플로의 시작만 57초 막힘 | [52943935852](https://github.com/ai-workkit/bot-deploy/actions/runs/52943935852)의 첫 시도 | 쉬지 않는 넷은 15.6~16.8초만 멈춤. 새로 뜬 frontend 파드 하나가 `Ready`인데 1분 반이 지나도 요청을 받지 않음 | 확인함. 아래 「시작하다 멈춘 frontend」 |
 
 준비 검사
@@ -85,6 +87,15 @@
 - 고침: 두 저장소의 접속에 `connect_timeout` 5초([DB 연결](#db-연결))
 - 남은 것: 준비 검사는 그대로라 멈춘 5초 안에 검사를 통과하면 그동안 요청이 갈 수 있음. 서버 이미지에 mTLS로 상태를 묻는 도구가 없어 바꾸지 않음
 
+결과 기다리기
+
+- 워크플로가 실패한 것이 아니라 결과를 묻는 요청이 실패함. 서버 1.33.0은 DB에 새로 접속하다 기한을 넘긴 오류(`i/o timeout`)를 연결 끊김(`Unavailable`)으로 바꾸지 않아(`sqlplugin/db_handle.go`의 `ConvertError`) gRPC의 `DeadlineExceeded`로 나감(api 1.64의 `serviceerror/convert.go`)
+- Go SDK 1.53.0은 `Unavailable`과 `Unknown`은 스스로 다시 부르지만 `DeadlineExceeded`는 부르는 쪽의 기한과 구분하지 못해 다시 부르지 않음(`internal/common/retry/interceptor.go`)
+- 재현: `tests/fixtures/temporal/flow/main_test.go`. 실제 SDK에 가짜 서버가 두 오류를 보내면 한 번만 부르고 CI와 같은 문구로 실패함
+- 운영의 영향: 떠 있는 서비스 가운데 결과를 기다리는 것은 없음. bot-runtime의 디스패처와 ontology의 수집기는 시작만 하고, 디스패처는 시작이 실패하면 커서를 두고 같은 ID로 다시 보냄. 사람이 치는 ontology의 `resync` 명령은 결과를 기다리며 다시 부르지 않아, 장애 조치와 겹치면 실행은 이어지는데 명령만 오류로 끝날 수 있음(코드로 본 것이고 재현하지 않음). 결과를 기다리는 코드는 `DeadlineExceeded`에서 같은 실행을 다시 기다려야 함
+- 고침: 시험 클라이언트가 이 오류에서만 같은 실행을 다시 기다리고 `retry`로 남김. 기다린 시간은 실행의 지연에 그대로 들어가 60초를 넘으면 실패하고, 워크플로의 실패와 시간 초과, 그 밖의 오류는 바로 실패함. 업그레이드 리허설에도 실행 하나의 60초 한도를 더함
+- 추정: 접속 기한 5초(위의 「고침」)가 없을 때는 접속이 요청의 기한까지 붙잡혀 같은 실패가 `context deadline exceeded`로 보였을 수 있음
+
 다음 실패에서 볼 기록. 실패하면 `tests/temporal.sh`가 진단으로 남김
 
 | 물음 | 기록 |
@@ -93,7 +104,7 @@
 | 노드 문제인지 | 노드 조건과 바뀐 시각, 노드 이벤트 |
 | 어느 frontend가 답하지 않는지 | 파드마다 요청을 받기 시작한 시각, 파드 주소로 보낸 요청의 답과 걸린 시간 |
 | Postgres가 왜 준비되지 않는지 | 파드의 준비 시각과 앞 실행의 종료 이유, 승격 시각, 인스턴스가 보고한 상태, Postgres와 운영자 로그 |
-| 멈춘 구간에 서버가 무엇을 했는지 | 가장 길게 멈춘 흐름과 시각, 할당량 알림을 뺀 서버 로그, 다시 보낸 시작 요청의 이유 |
+| 멈춘 구간에 서버가 무엇을 했는지 | 가장 길게 멈춘 흐름과 시각, 할당량 알림을 뺀 서버 로그, 다시 보낸 시작 요청과 결과 기다리기의 이유 |
 
 ## 자원
 

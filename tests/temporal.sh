@@ -587,7 +587,7 @@ kind_flows_start() {
 }
 
 # measure <이름> <비우기 시작 ms> <비우기 끝 ms>: 흐름마다 가장 긴 공백과 새 워크플로의 가장 긴 지연.
-# 한도를 넘거나 실패한 실행이 있으면 1. 시작 요청의 재시도는 세어서 보여 줌
+# 한도를 넘거나 실패한 실행이 있으면 1. 다시 보낸 시작 요청과 결과 기다리기는 세어서 보여 줌
 measure() {
   python3 - "$gap_limit_ms" "$@" "$tmp/flow.log" <<'PY'
 import collections
@@ -621,7 +621,7 @@ print(f"  쉬지 않는 워크플로의 가장 긴 공백 {', '.join(f'{g / 1000
 flow, (_, since, until) = max(longest.items(), key=lambda item: item[1])
 print(f"  가장 길게 멈춘 흐름 {flow}: {clock(since)}부터 {clock(until)}까지(UTC)")
 print(f"  새 워크플로의 완료 사이 가장 긴 공백 {gaps['runs'] / 1000:.1f}초, 완료 {len(delays) - 1}건, 실패 {len(failures)}건")
-print(f"  첫 시작 요청부터 완료까지 가장 긴 시간 {max(delays) / 1000:.1f}초, 다시 보낸 시작 요청 {retries}번")
+print(f"  첫 시작 요청부터 완료까지 가장 긴 시간 {max(delays) / 1000:.1f}초, 다시 보낸 요청 {retries}번")
 print("".join(failures[:5]), end="")
 sys.exit(1 if failures or max(*gaps.values(), *delays) > limit else 0)
 PY
@@ -743,7 +743,7 @@ diagnose() {
       grep -vE '"msg":"(Quota changed|TrailerToContextMetadataInterceptor)' | tail -n 15 | cut -c 1-600
   done
   k exec client -- tail -n 20 /tmp/flow.err
-  echo "--- 다시 보낸 시작 요청의 이유와 횟수"
+  echo "--- 다시 보낸 요청의 이유와 횟수"
   k exec client -- awk '$3 == "retry" {$1 = $2 = $3 = ""; n[$0]++} END {for (why in n) print n[why] "번" why}' /tmp/flow.log | cut -c 1-300
 }
 kind_tests() {

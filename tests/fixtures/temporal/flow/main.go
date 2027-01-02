@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"go.temporal.io/api/enums/v1"
+	"go.temporal.io/api/serviceerror"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/log"
@@ -120,6 +121,7 @@ func run(ctx context.Context, address, serverName, tlsDir, starterTLS, namespace
 }
 
 // startAndWait는 시작 요청이 실패하면 같은 ID로 다시 보낸다. 앞 요청이 이미 시작했으면 그 실행을 이어 기다린다.
+// 결과를 기다리는 요청도 서버가 기한을 넘겨 답하지 못하면 같은 실행을 다시 기다린다. 워크플로의 실패와 그 밖의 오류는 그대로 돌려준다.
 func startAndWait(ctx context.Context, c client.Client, id string) error {
 	options := client.StartWorkflowOptions{
 		ID: id, TaskQueue: queue, WorkflowIDReusePolicy: enums.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE,
@@ -127,12 +129,24 @@ func startAndWait(ctx context.Context, c client.Client, id string) error {
 	for {
 		handle, err := c.ExecuteWorkflow(ctx, options, short)
 		if err == nil {
-			return handle.Get(ctx, nil)
+			return wait(ctx, handle)
 		}
 		if ctx.Err() != nil {
 			return err
 		}
 		record(runs, "retry", err.Error())
+		time.Sleep(time.Second)
+	}
+}
+
+// wait은 DeadlineExceeded만 다시 부른다. 서버의 DB 접속이 기한을 넘겨도 이 코드로 오는데 SDK는 부르는 쪽의 기한과 구분하지 못해 다시 부르지 않는다.
+func wait(ctx context.Context, run client.WorkflowRun) error {
+	for {
+		err := run.Get(ctx, nil)
+		if !errors.As(err, new(*serviceerror.DeadlineExceeded)) || ctx.Err() != nil {
+			return err
+		}
+		record(runs, "retry", "결과 기다리기: "+err.Error())
 		time.Sleep(time.Second)
 	}
 }
