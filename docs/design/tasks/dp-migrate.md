@@ -215,7 +215,7 @@ SELECT n.nspname || '.' || c.relname, coalesce(a.attname, ''),
 
 ```yaml
 migrate:
-  # 첫 발행 전이라 비어 있음. services가 있으면 렌더링이 실패함
+  # 발행한 이미지를 아직 고정하지 않아 비어 있음. services가 있으면 렌더링이 실패함
   image:
     repository: ghcr.io/ai-workkit/migrate
     tag: ""
