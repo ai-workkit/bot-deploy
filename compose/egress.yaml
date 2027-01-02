@@ -23,7 +23,7 @@ services:
   egress-gateway:
     <<: *egress-proxy
     environment:
-      EGRESS_ALLOW: "slack.com,wss.slack.com,wss-primary.slack.com,wss-backup.slack.com,wss-mobile.slack.com,${EGRESS_EXTRA_GATEWAY:?}"
+      EGRESS_ALLOW: "slack.com,wss.slack.com,wss-primary.slack.com,wss-backup.slack.com,wss-mobile.slack.com,hooks.slack.com,${EGRESS_EXTRA_GATEWAY:?}"
       EGRESS_PROXY_URL: "${EGRESS_PROXY_URL:?}"
       EGRESS_NO_PROXY: "${EGRESS_NO_PROXY:?}"
     networks: [egress, egress-gateway]

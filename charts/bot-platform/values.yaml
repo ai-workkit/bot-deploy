@@ -298,7 +298,7 @@ egress:
   noProxy: []
   # 저장소 루트 egress-allow.yaml과 같은 목록(tests/egress.sh가 대조)
   allow:
-    gateway: [slack.com, wss.slack.com, wss-primary.slack.com, wss-backup.slack.com, wss-mobile.slack.com]
+    gateway: [slack.com, wss.slack.com, wss-primary.slack.com, wss-backup.slack.com, wss-mobile.slack.com, hooks.slack.com]
     worker: [api.anthropic.com]
     outbox: [slack.com, api.github.com, hooks.slack.com]
     guard: [api.github.com]

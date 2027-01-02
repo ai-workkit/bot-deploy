@@ -2,13 +2,14 @@
 # 여기에 없는 호스트는 프록시가 거부함. 호스트를 더하는 PR은 why에 이유를 적음. 설명은 docs/design/egress.md
 schemaVersion: 1
 groups:
-  # Slack 이벤트 수신
+  # Slack 이벤트 수신과 승인 전 근거
   gateway:
     - {host: slack.com, why: "Web API(apps.connections.open)"}
     - {host: wss.slack.com, why: "Socket Mode WebSocket. Slack이 연결할 때 호스트를 정함"}
     - {host: wss-primary.slack.com, why: "Socket Mode WebSocket"}
     - {host: wss-backup.slack.com, why: "Socket Mode WebSocket"}
     - {host: wss-mobile.slack.com, why: "Socket Mode WebSocket"}
+    - {host: hooks.slack.com, why: "승인 전에 볼 근거를 누른 사람에게만 보냄(response_url). 토큰 없음. 근거를 DB에 남기지 않으려고 게시기를 거치지 않음"}
   # 모델을 부르고 에이전트를 실행하는 워커. 신뢰할 수 없는 입력을 읽음
   worker:
     - {host: api.anthropic.com, why: "모델 API"}
