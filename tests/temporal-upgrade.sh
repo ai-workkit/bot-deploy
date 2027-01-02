@@ -341,7 +341,7 @@ with open(sys.argv[5], encoding="utf-8") as f:
 gaps = {flow: max(b - a for a, b in zip(sorted(t), sorted(t)[1:]) if b > start) for flow, t in flows.items()}
 runs = gaps.pop("runs")
 print(f"측정 {name}: {(end - start) / 1000:.0f}초, 쉬지 않는 워크플로의 가장 긴 공백 {max(gaps.values()) / 1000:.1f}초, "
-      f"새 워크플로의 완료 사이 {runs / 1000:.1f}초, 다시 보낸 시작 요청 {retries}번, 실패 {failures}건")
+      f"새 워크플로의 완료 사이 {runs / 1000:.1f}초, 다시 보낸 요청 {retries}번, 실패 {failures}건")
 sys.exit(failures > 0 or max(runs, *gaps.values()) > limit)
 PY
   local rc=$?
@@ -405,9 +405,9 @@ kind_running_workflows_finish() {
   tctl workflow signal -n bot-runtime -w across --name finish && wait_until 60 "across의 완료" across_completed || return 1
   k exec client -- sh -c 'kill -TERM "$(pidof flow)"' && wait_until 360 "시작한 실행의 완료" k exec client -- test -s /tmp/flow.rc || return 1
   fetch_flow && [ "$(k exec client -- cat /tmp/flow.rc)" = 0 ] &&
-    awk '$2 == "runs" {n[$3]++} END {
-      printf "새 워크플로 시작 %d건, 완료 %d건\n", n["start"], n["ok"]
-      exit !(n["start"] > 0 && n["start"] == n["ok"] && !n["fail"])
+    awk -v limit="$gap_limit_ms" '$2 == "runs" {n[$3]++} $2 == "runs" && $3 == "ok" && $4 > max {max = $4} END {
+      printf "새 워크플로 시작 %d건, 완료 %d건, 가장 오래 걸린 것 %.1f초\n", n["start"], n["ok"], max / 1000
+      exit !(n["start"] > 0 && n["start"] == n["ok"] && !n["fail"] && max <= limit)
     }' "$tmp/flow.log" | tee -a "$tmp/measured"
 }
 across_completed() {

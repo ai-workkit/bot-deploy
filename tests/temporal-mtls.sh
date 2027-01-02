@@ -127,7 +127,7 @@ measure() {
     $1 > from && $1 < to {n[$2]++}
     END {
       for (s in gap) {flows++; if (s == "runs") runs = gap[s]; else if (gap[s] > steady) steady = gap[s]}
-      printf "측정 %s: %.0f초 동안 쉬지 않는 워크플로의 가장 긴 공백 %.1f초, 새 워크플로의 완료 사이 가장 긴 공백 %.1f초, 완료 %d건, 실패 %d건, 다시 보낸 시작 요청 %d번\n",
+      printf "측정 %s: %.0f초 동안 쉬지 않는 워크플로의 가장 긴 공백 %.1f초, 새 워크플로의 완료 사이 가장 긴 공백 %.1f초, 완료 %d건, 실패 %d건, 다시 보낸 요청 %d번\n",
         name, (to - from) / 1000, steady / 1000, runs / 1000, n["runs"], bad["fail"], bad["retry"]
       exit !(flows == 5 && steady <= limit && runs <= limit && !bad["fail"] && !bad["retry"])
     }' "$tmp/flow.log" >"$tmp/measure"

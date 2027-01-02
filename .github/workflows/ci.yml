@@ -562,6 +562,7 @@ jobs:
           GOBIN=/usr/local/bin go install github.com/google/go-containerregistry/cmd/crane@v0.22.1
       - run: shellcheck -x tests/temporal.sh
       - run: go vet ./tests/fixtures/temporal/...
+      - run: go test -race ./tests/fixtures/temporal/flow
       - run: tests/temporal.sh
 
   temporal-upgrade:
