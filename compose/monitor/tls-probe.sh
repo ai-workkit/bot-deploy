@@ -30,6 +30,7 @@ ontology-pg-server-tls ontology-pg:5432 postgres
 temporal-pg-server-tls temporal-pg:5432 postgres
 langfuse-pg-server-tls langfuse-pg:5432 postgres
 pgbouncer-tls pgbouncer:6432 postgres
+opensearch-tls opensearch-cluster-master:9200
 edge-tls proxy:8443
 LIST
 }

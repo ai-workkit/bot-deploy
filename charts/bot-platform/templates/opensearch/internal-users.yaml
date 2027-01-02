@@ -1,0 +1,9 @@
+{{- if and .Values.tags.data (ne (toString .Values.workloads.enabled) "false") }}
+{{- /* 보안 색인을 처음 만들 때만 읽는 계정 목록. compose/data.yaml도 이 파일을 그대로 읽음. 비밀값은 없고 해시는 서버가 환경 변수에서 만듦 */}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: opensearch-internal-users
+  namespace: {{ .Release.Namespace }}
+data: {{- dict "internal_users.yml" (include (print .Template.BasePath "/opensearch/_internal_users.yml.tpl") .) | toYaml | nindent 2 }}
+{{- end }}

@@ -135,9 +135,9 @@ starts_with_13_day_certificates() {
 
 short_certificates_fire() { until_ok 120 fires_for CertificateExpiresWithin14Days "$served"; }
 
-# 띄우지 않은 Postgres 둘은 만료 시각을 모름
+# 띄우지 않은 Postgres 둘과 OpenSearch는 만료 시각을 모름
 silent_services_are_reported() {
-  until_ok 120 fires_for CertificateExpiryUnknown $'langfuse-pg-server-tls\ntemporal-pg-server-tls'
+  until_ok 120 fires_for CertificateExpiryUnknown $'langfuse-pg-server-tls\nopensearch-tls\ntemporal-pg-server-tls'
 }
 
 # 파일 검사는 통과하지만 서비스는 옛 인증서를 내주는 상태

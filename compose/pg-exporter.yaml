@@ -89,7 +89,7 @@ services:
   # Postgres 넷, PgBouncer, 프록시가 내주는 인증서의 만료 시각. 서비스를 기다리지 않음. 답하지 않는 것도 경보의 대상
   tls-probe:
     <<: *common
-    labels: {bot-platform.config: "30eb1a060d26"}
+    labels: {bot-platform.config: "97f3c143f47a"}
     # openssl이 든 이미지라 씀
     image: ghcr.io/cloudnative-pg/postgresql:18.7-202612210809-standard-trixie@sha256:098d55e73d851849dc7eb0cc4d7f2c93c33c57696bcccccedbde746641e21b54
     # 볼륨의 소유자인 root. cap_drop으로 다른 권한은 없음

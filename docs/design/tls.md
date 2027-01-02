@@ -23,6 +23,7 @@
 | `temporal-web-tls` | `temporal-web` | 클라이언트 | `operator` | Temporal UI |
 | `bot-dispatcher-tls`, `bot-worker-tls` | `bot-dispatcher`, `bot-worker` | 클라이언트 | `dispatcher`, `worker` | bot-runtime의 디스패처와 워커. 서비스를 더하는 PR이 붙임 |
 | `<클러스터>-pg-server-tls` | `<클러스터>-pg-rw`, `-r`, `-ro` | 서버 | 없음 | CNPG `Cluster` 넷(`runtime`, `ontology`, `temporal`, `langfuse`). `temporal`의 CA는 Temporal 서버와 스키마 Job도 읽음 |
+| `opensearch-tls` | `opensearch-cluster-master` | 서버, 클라이언트 | 없음 | OpenSearch([보안 설정](opensearch.md#보안-설정)). CA는 `opensearch-accounts`와 `pg-audit`도 읽음 |
 | `pgbouncer-tls` | `pgbouncer`, `runtime-pooler-rw`, `ontology-pooler-rw`, `ontology-pooler-ro` | 서버 | 없음 | Compose의 PgBouncer, CNPG `Pooler` 셋 |
 
 - Temporal frontend는 인증서의 CN(첫 접속 이름)으로 역할을 정함([권한](temporal.md#권한)). 첫 접속 이름을 바꾸면 서버의 주체 표에 없는 이름이 되어 모든 요청이 거부됨
@@ -45,14 +46,14 @@
 
 - 쿠버네티스: ConfigMap `bot-platform-tls-alerts`의 `tls.rules.yaml`. 차트의 Prometheus가 cert-manager 지표를 모으고 만료 14일 미만이 1시간 이어지면 경보
 - Temporal 서버가 읽어 둔 인증서는 두 대상 모두 [따로 봄](temporal.md#만료-경보)
-- Compose: 서비스 `tls-probe`가 5분마다 Postgres 넷, PgBouncer, 프록시에 접속해 그때 내주는 인증서의 만료 시각을 지표로 씀. 규칙은 `alerts/compose-tls.yaml`
+- Compose: 서비스 `tls-probe`가 5분마다 Postgres 넷, PgBouncer, OpenSearch, 프록시에 접속해 그때 내주는 인증서의 만료 시각을 지표로 씀. 규칙은 `alerts/compose-tls.yaml`
 
 | Compose의 경보 | 조건 | 등급 |
 |---|---|---|
 | `CertificateExpiresWithin14Days` | 내주는 인증서의 만료까지 14일 미만, 1시간. 쿠버네티스와 같은 이름과 조건 | 티켓 |
 | `CertificateExpiryUnknown` | 접속하지 못했거나 지표가 없거나 1시간 넘게 갱신되지 않음, 1시간 | 티켓 |
 
-- 비밀값 폴더의 파일 대신 접속해서 봄. 세 서비스는 뜰 때 읽은 인증서를 계속 쓰므로, 다시 발급하고 다시 띄우지 않으면 파일은 새것이고 서비스는 옛것으로 만료됨
+- 비밀값 폴더의 파일 대신 접속해서 봄. OpenSearch 말고는 뜰 때 읽은 인증서를 계속 쓰므로, 다시 발급하고 다시 띄우지 않으면 파일은 새것이고 서비스는 옛것으로 만료됨
 - `tls-probe`는 비밀값과 인증서 파일을 붙이지 않고 로그인하지 않음. 네트워크는 `data`와 `app`
 - 경보를 받으면 `issue`를 실행하고 그 서비스를 다시 띄움. Postgres와 PgBouncer는 [런북](../runbooks/postgres/certificate-expiry.md#compose), 프록시는 [웹훅 인바운드](ingress.md#인증서)
 - 보지 않는 것: 공통 CA의 만료(자체 서명 5년)와 `temporal-web-tls`, 봇의 클라이언트 인증서. `certs.sh issue`가 위 인증서와 함께 발급하므로 발급이 멈추면 같은 때 울림. CA는 아래 `check`로 봄
@@ -68,11 +69,10 @@ compose/tls/certs.sh check <디렉터리>
 
 - 디렉터리는 git 밖에 둠. 키 파일은 0600
 - 갱신도 처음 발급한 것과 같은 명령. 사내 CA의 키는 디렉터리에 복사하지 않으므로 갱신 때마다 인자로 줌. 인자를 빼면 다시 발급할 것이 없어도 종료 코드 1. `ca.crt`와 짝이 아닌 옛 `ca.key`가 남은 디렉터리도 같음
-- `issue`를 다시 실행하면 남은 기간 30일 미만이거나 검사에 실패한 인증서만 발급. 모두 발급하고 검사한 뒤에만 파일을 옮김. 인증서 목록 읽기, 서명, 검사 가운데 하나라도 실패하면 CA 인증서를 포함해 쓰던 파일을 바꾸지 않고 종료 코드 1. Temporal은 새 파일을 스스로 읽음([인증서 교체](temporal.md#인증서-교체)). 나머지 서비스의 재시작은 Compose 구성(#14)에서
+- `issue`를 다시 실행하면 남은 기간 30일 미만이거나 검사에 실패한 인증서만 발급. 모두 발급하고 검사한 뒤에만 파일을 옮김. 인증서 목록 읽기, 서명, 검사 가운데 하나라도 실패하면 CA 인증서를 포함해 쓰던 파일을 바꾸지 않고 종료 코드 1. Temporal([인증서 교체](temporal.md#인증서-교체))과 OpenSearch는 새 파일을 스스로 읽음. 나머지 서비스의 재시작은 Compose 구성(#14)에서
 - CA 교체와 CA 만료(자체 서명 5년)는 자동이 아님. 새 CA와 키를 주고 `issue`를 실행하면 `temporal-internode-tls`를 뺀 모든 인증서를 다시 발급. internode 전용 CA는 `temporal-internode-ca.crt`와 `.key`를 지운 뒤 위 갱신 명령을 실행하면 새로 만듦
 - `check`는 인증서마다 자기 CA로 검사함. `temporal-internode-tls`가 공통 CA로 서명됐거나 두 CA 가운데 하나가 14일 안에 만료하면 종료 코드 1
 
 ## 남은 것
 
-- OpenSearch 데모 인증서 교체([우산 차트 계약](tasks/dp-umbrella.md))
-- Langfuse, ClickHouse, OTel Collector, OpenSearch 구간의 TLS
+- Langfuse, ClickHouse, OTel Collector 구간의 TLS

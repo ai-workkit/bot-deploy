@@ -233,7 +233,7 @@ tests/pg-security.sh render   # 렌더링 검사만
 OpenSearch의 이미지와 온톨로지 계정의 권한은 이미지를 빌드해 하나만 띄워 확인한다. 배포에 고정한 이미지의 태그와 플러그인도 소스와 비교한다. `docker`, `helm`, `yq`, `curl`, `crane`이 필요하고 플러그인과 고정한 이미지를 받으므로 인터넷에 닿아야 한다.
 
 ```sh
-tests/opensearch.sh          # 한국어 찾기, 계정마다 되는 요청과 거부되는 요청
+tests/opensearch.sh          # 한국어 찾기, 계정마다 되는 요청과 거부되는 요청, 이름이 다른 인증서의 거부
 tests/opensearch.sh static   # Helm과 Compose의 대조, 이미지의 태그만
 ```
 
@@ -286,7 +286,7 @@ helm template bot-platform charts/bot-platform -n bot-platform \
 
 ## Compose 기동
 
-`docker compose`와 `yq`(mikefarah v4), `python3`가 필요하다. Temporal과 Postgres는 인증서 Secret(`temporal-*-tls`, `*-pg-server-tls`), 프록시는 `edge-tls`가 비밀값 폴더에 있어야 시작한다.
+`docker compose`와 `yq`(mikefarah v4), `python3`가 필요하다. Temporal, Postgres, OpenSearch는 인증서 Secret(`temporal-*-tls`, `*-pg-server-tls`, `opensearch-tls`), 프록시는 `edge-tls`가 비밀값 폴더에 있어야 시작한다.
 
 ```sh
 docker compose --env-file env/local.env -f compose/compose.yaml config -q

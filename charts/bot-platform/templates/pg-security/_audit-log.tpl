@@ -49,8 +49,7 @@ exporters:
     http:
       endpoint: https://opensearch-cluster-master:9200
       auth: {authenticator: basic_auth}
-      # OpenSearch가 데모 인증서를 씀(docs/design/tls.md 「남은 것」)
-      tls: {insecure_skip_verify: true}
+      tls: {ca_file: /run/secrets/opensearch-ca/ca.crt}
     logs_index: pg-audit
     logs_index_time_format: yyyy.MM
     mapping: {mode: bodymap}

@@ -55,6 +55,7 @@ spec:
             {{- range $account := list "admin" "ontology-indexer" "ontology-api" }}
             - {name: {{ $account }}, mountPath: /run/secrets/opensearch-{{ $account }}, readOnly: true}
             {{- end }}
+            - {name: ca, mountPath: /run/secrets/opensearch-ca, readOnly: true}
       volumes:
         - name: config
           configMap: {name: opensearch-accounts}
@@ -65,4 +66,8 @@ spec:
             defaultMode: 0440
             items: [{key: password, path: password}]
         {{- end }}
+        - name: ca
+          secret:
+            secretName: opensearch-tls
+            items: [{key: ca.crt, path: ca.crt}]
 {{- end }}

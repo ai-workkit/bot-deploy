@@ -11,6 +11,7 @@
     "network.host": {"type": "string", "pattern": "^[A-Za-z0-9.-]+$"},
     "OPENSEARCH_JAVA_OPTS": {"type": "string", "pattern": "^-Xms[0-9]+[mg] -Xmx[0-9]+[mg]$"},
     "node.roles": {"type": "string", "pattern": "^([a-z_]+,)+$"},
+    "DISABLE_INSTALL_DEMO_CONFIG": {"type": "string", "enum": ["true"]},
     "OPENSEARCH_INITIAL_ADMIN_PASSWORD": {"type": "string", "x-runtime": true}
   }
 }
